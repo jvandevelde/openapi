@@ -1,0 +1,87 @@
+package openapi.upgrade;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * {@code openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->}
+ *
+ * <p>Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and as a JSON
+ * array to {@code --report}. A document that is not 3.0.x is written back unchanged, with a note on stderr.
+ */
+public final class Cli {
+  private Cli() {}
+
+  public static void main(String[] args) throws IOException {
+    String input = null;
+    String output = null;
+    String report = null;
+    boolean quiet = false;
+    for (int i = 0; i < args.length; i++) {
+      switch (args[i]) {
+        case "-o": case "--output": output = args[++i]; break;
+        case "--report": report = args[++i]; break;
+        case "-q": case "--quiet": quiet = true; break;
+        case "-h": case "--help": usage(); return;
+        default:
+          if (input != null) { usage(); System.exit(2); }
+          input = args[i];
+      }
+    }
+    if (input == null) { usage(); System.exit(2); }
+
+    ObjectMapper json = new ObjectMapper()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(SerializationFeature.INDENT_OUTPUT);
+    // YAML is a superset of JSON for everything an OpenAPI document contains, so stdin goes through YAML.
+    ObjectMapper reader = input.endsWith(".json")
+        ? json
+        : new ObjectMapper(new YAMLFactory()).enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+
+    Map<String, Object> document;
+    try (InputStream in = input.equals("-") ? System.in : new java.io.FileInputStream(input)) {
+      document = reader.readValue(in, new TypeReference<LinkedHashMap<String, Object>>() {});
+    }
+
+    List<OpenApi31Upgrader.Note> notes = new ArrayList<>();
+    Map<String, Object> upgraded = OpenApi31Upgrader.upgrade(document, notes);
+    if (upgraded == document && !quiet) {
+      System.err.println("not an OpenAPI 3.0.x document (openapi: " + document.get("openapi") + "); written unchanged");
+    }
+
+    if (output == null) {
+      json.writeValue(System.out, upgraded);
+      System.out.println();
+    } else {
+      json.writeValue(new File(output), upgraded);
+    }
+    if (report != null) {
+      List<Map<String, String>> rows = new ArrayList<>();
+      for (OpenApi31Upgrader.Note note : notes) {
+        Map<String, String> row = new LinkedHashMap<>();
+        row.put("path", note.path);
+        row.put("kind", note.kind);
+        row.put("message", note.message);
+        rows.add(row);
+      }
+      json.writeValue(new File(report), rows);
+    }
+    if (!quiet) {
+      for (OpenApi31Upgrader.Note note : notes) System.err.println(note);
+    }
+  }
+
+  private static void usage() {
+    System.err.println("usage: openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->");
+  }
+}

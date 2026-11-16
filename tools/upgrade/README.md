@@ -1,0 +1,231 @@
+# openapi-upgrade
+
+Upgrades OpenAPI 3.0 documents to 3.1, in C# and in Java. Not part of the
+explorer.
+
+It is a rule-for-rule port of Scalar's 3.0 → 3.1 upgrader
+(`upgradeFromThreeToThreeOne`, `@scalar/openapi-upgrader` 0.4.6) plus one rule
+Scalar lacks. That rule handles the **two-item `allOf`**, the way most
+hand-written 3.0 documents make a referenced schema nullable:
+
+```yaml
+billingAddress:
+  allOf:
+    - $ref: '#/components/schemas/Address'
+    - nullable: true
+      description: Address used for invoicing
+```
+
+becomes
+
+```yaml
+billingAddress:
+  description: Address used for invoicing
+  anyOf:
+    - $ref: '#/components/schemas/Address'
+    - type: 'null'
+```
+
+Scalar leaves the member's `nullable` in place. 3.1 has no `nullable` keyword,
+so the field silently stops being nullable: a strict validator rejects `null`,
+openapi-generator emits `@Nonnull Address` in Java and `Address` in C#, and Ajv
+refuses to compile the schema at all. The tables under
+[Verification](#verification) show this.
+
+## Using it
+
+Each implementation is **one file with no dependencies**, written to be copied
+into a project:
+
+| | file | works on |
+|---|---|---|
+| Java 8+ | [`java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java`](java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java) | `Map<String, Object>` / `List<Object>` trees, the shape Jackson's `readValue(…, Map.class)` and SnakeYAML both produce. It doesn't depend on Jackson, so it works the same under Jackson 2 or 3. |
+| .NET 8+ | [`csharp/OpenApiUpgrade/OpenApi31Upgrader.cs`](csharp/OpenApiUpgrade/OpenApi31Upgrader.cs) | `System.Text.Json.Nodes`, in the box |
+
+```java
+Map<String, Object> doc = mapper.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {});
+List<OpenApi31Upgrader.Note> notes = new ArrayList<>();
+Map<String, Object> upgraded = OpenApi31Upgrader.upgrade(doc, notes);
+```
+
+```csharp
+var notes = new List<UpgradeNote>();
+JsonNode upgraded = OpenApi31Upgrader.Upgrade(JsonNode.Parse(json), notes);
+```
+
+The input is never modified. A document that isn't `3.0.x` comes back as the
+same instance, unchanged, as it does with Scalar. Rename the package or
+namespace freely; nothing depends on it.
+
+`notes` is optional. Each note is a JSON Pointer plus one of three kinds:
+
+| kind | meaning |
+|---|---|
+| `nullable-allof` | the two-item `allOf` was rewritten |
+| `nullable-disputed` | the wrapper and a member disagree on `nullable`; the wrapper won |
+| `nullable-ignored` | a `nullable: true` had nothing to attach to and was left in place, where 3.1 ignores it. Worth fixing by hand. |
+
+### CLI
+
+Both CLIs take JSON or YAML, write JSON, print notes to stderr, and take
+`--report notes.json`:
+
+```bash
+java -jar java/target/openapi-upgrade.jar -o out.json --report notes.json api.yaml
+```
+
+```bash
+dotnet csharp/publish/openapi-upgrade.dll -o out.json --report notes.json api.yaml
+```
+
+The CLIs carry the I/O dependencies: Jackson for Java, YamlDotNet for C#. The
+C# YAML reader resolves plain scalars by the YAML 1.2 core schema. It doesn't
+apply merge keys (`<<`), and an anchor that contains itself is an error,
+because it has no JSON form.
+
+## What the rule matches
+
+The rule rewrites a schema only when it has exactly this shape:
+
+- **The wrapper** holds only `allOf`, annotations (`title`, `description`,
+  `deprecated`, `default`, `example`, `examples`, `externalDocs`, `readOnly`,
+  `writeOnly`), `x-` extensions and `nullable`.
+- **Exactly one member is structural.** Usually it's the `$ref`, but it can be
+  any schema.
+- **Every other member is a marker:** nothing but `nullable`, at most a plain
+  `type`, annotations and extensions. At least one marker declares `nullable`.
+
+The rewrite merges the markers' annotations into the wrapper and drops the
+marker's `type`, since the referenced schema already says what the value is.
+The result is `nullable: true` beside a single-member `allOf`, which Scalar's
+existing rule then turns into `anyOf: [X, {type: 'null'}]`. Because both
+spellings end up on one path, they upgrade identically.
+
+| case | result |
+|---|---|
+| `nullable: false` in the member | annotations hoisted, `allOf: [X]` kept, not nullable |
+| annotation on both wrapper and member | the wrapper's wins, as in the explorer (`compose.ts`): prose on the position is about this use |
+| `nullable` on both, disagreeing | the wrapper's wins, with a `nullable-disputed` note |
+| two structural members plus a nullable marker | left alone. This is real composition, and the marker gets a `nullable-ignored` note |
+| inside `example`, `default`, `enum`, `const` | left alone, by the same data-value guard Scalar uses |
+
+**One deliberate departure from the explorer:** a marker with a `type` (Redocly
+style: `{type: object, nullable: true}`) counts as the idiom. The explorer
+([ADR 0047](../decisions/0047-the-nullable-idiom-is-read-for-intent.md)) treats
+it as composition. Under the strict reading it isn't nullable, because the
+`$ref` member still rejects `null`. But the author wrote `nullable: true`, and
+the upgrader's job is to carry intent into a syntax that can finally express
+it. To exclude it, make `isMarker` / `IsMarker` reject a `type` key.
+
+The rule applies wherever a schema appears: properties, list `items`,
+dictionary `additionalProperties`, components, parameter schemas and response
+bodies.
+
+### Scalar's behaviour, kept
+
+Everything else is Scalar's, quirks included, and the parity check holds the
+port to that:
+- `type: [X, 'null']` for typed `nullable`.
+- `nullable` beside a bare `$ref`, and the nullable-only union arm.
+- Boolean `exclusiveMinimum`/`exclusiveMaximum`.
+- `example` → `examples`.
+- `binary`/`byte`/`base64` formats.
+- `x-webhooks`.
+- The data-value and named-map guards.
+
+Two quirks are worth knowing:
+- The nullable-`$ref`/`allOf` rule returns early, so an `example` on the same
+  schema stays `example` rather than becoming `examples`. 3.1 still accepts
+  `example`.
+- A `nullable` beside a `type` that is already an array nests:
+  `[[a, b], 'null']`. That can't arise from a valid 3.0 document.
+
+## Verification
+
+```bash
+./run.sh
+```
+
+Everything runs in containers: Maven/JDK 21, the .NET 10 SDK, and Node 22.
+`SKIP_CODEGEN=1` skips the openapi-generator step. The script checks these
+things:
+
+1. **The C# and Java builds.** The C# library builds for `net8.0` and
+   `net10.0`, and the Java one with `--release 17`. Both treat warnings as
+   errors.
+2. **The corpus.** It is every OpenAPI 3.0 document in the repository: this
+   tool's fixture, the explorer's `fixtures/`, and `schema-lab/specs/`. That
+   came to 51 documents. Six were skipped: three that aren't 3.0, two recursive
+   YAML anchors with no JSON form, and one 3.1 spec. js-yaml converts each
+   document to JSON once, so every implementation reads the same bytes.
+3. **Java = C#.** Output and notes must match exactly once parsed, key order
+   included.
+4. **Port = Scalar.** Every place our output differs from Scalar's must be at
+   a path where we reported a `nullable-allof` rewrite. Every reported rewrite
+   must actually differ from Scalar. Anywhere else, the port has to say exactly
+   what Scalar says. That came to 22 rewrites across the corpus.
+5. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
+   accepts Scalar's.
+6. **[`verify/expect.json`](verify/expect.json)** gives the fixture's exact
+   output per property, the expected notes, and what a strict 2020-12 validator
+   (Ajv) must accept: `null`, a valid instance, and an invalid one.
+7. **YAML input.** Both CLIs reading the fixture as YAML must produce what they
+   produce from JSON.
+8. **Codegen.** openapi-generator 7.27.0 (java okhttp-gson, csharp
+   generichost) runs on our output and on Scalar's. Each property must be
+   nullable exactly when the fixture says, and typed with the referenced
+   component, not a synthesized model.
+
+The fixture,
+[`fixtures/nullable-refs.3.0.yaml`](fixtures/nullable-refs.3.0.yaml), covers
+each kind of thing a property can reference: an object, an enum, a list
+component and a dictionary component. Each comes plain, as 1B, as 1B with a
+typed member, and as 1A. There are also inline nullable lists and
+dictionaries, and lists and dictionaries of nullable references.
+
+Results from the last run:
+
+| property | `null` should be | ours, Ajv: null valid junk | Scalar, Ajv | ours: java | ours: csharp | Scalar: java | Scalar: csharp |
+|---|---|---|---|---|---|---|---|
+| `objPlain` | reject | R A R | R A R | `@Nonnull Address` | `Address` | `@Nonnull Address` | `Address` |
+| `obj1B` | accept | A A R | won't compile | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
+| `obj1BTyped` | accept | A A R | R A R ✗ | `@Nullable Address` | `Address?` | `@Nonnull AccountObj1BTyped` ✗ | `AccountObj1BTyped` ✗ |
+| `obj1BNotNullable` | reject | R A R | won't compile | `@Nonnull Address` | `Address` | `@Nonnull Address` | `Address` |
+| `obj1BWrapperDescription` | accept | A A R | won't compile | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
+| `obj1BReadOnly` | accept | A A R | won't compile | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
+| `obj1A` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
+| `objTwoStructural` | reject | won't compile (left alone) | won't compile | `@Nonnull AccountObjTwoStructural` | `AccountObjTwoStructural` | same | same |
+| `objViaAlias` | accept | A A R | won't compile | `@Nullable MaybeAddress` | `MaybeAddress?` | `@Nonnull MaybeAddress` ✗ | `MaybeAddress` ✗ |
+| `enumPlain` | reject | R A R | R A R | `@Nonnull Status` | `Status` | `@Nonnull Status` | `Status` |
+| `enum1B` | accept | A A R | won't compile | `@Nullable Status` | `Status?` | `@Nonnull Status` ✗ | `Status` ✗ |
+| `enum1BTyped` | accept | A A R | R A R ✗ | `@Nullable Status` | `Status?` | `@Nonnull Status` ✗ | `Status` ✗ |
+| `enum1A` | accept | A A R | A A R | `@Nullable Status` | `Status?` | `@Nullable Status` | `Status?` |
+| `listPlain` | reject | R A R | R A R | `@Nonnull List<Address>` | `List<Address>` | same | same |
+| `list1B` | accept | A A R | won't compile | `@Nullable List<Address>` | `List<Address>?` | `@Nonnull List<Address>` ✗ | `List<Address>` ✗ |
+| `list1BTyped` | accept | A A R | R A R ✗ | `@Nullable List<Address>` | `List<Address>?` | `@Nonnull List` ✗ | `List` ✗ |
+| `listInline` | accept | A A R | A A R | `@Nullable List<Address>` | `List<Address>?` | same | same |
+| `listOfNullable` | reject; `[null]` accept | R A R, `[null]` A | won't compile | `@Nonnull List<Address>` | `List<Address>` | same | same |
+| `mapPlain` | reject | R A R | R A R | `@Nonnull Map<String, Address>` | `Dictionary<string, Address>` | same | same |
+| `map1B` | accept | A A R | won't compile | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | `@Nonnull Map<String, Address>` ✗ | `Dictionary<string, Address>` ✗ |
+| `mapInline` | accept | A A R | A A R | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | same | same |
+| `mapOfNullable` | reject; `{home: null}` accept | R A R, `{home: null}` A | won't compile | `@Nonnull Map<String, Address>` | `Dictionary<string, Address>` | same | same |
+
+"Won't compile" means Ajv refuses the schema: `"nullable" cannot be used
+without "type"`. `run.sh` regenerates both tables in `out/strict.md` and
+`out/codegen/report.md`.
+
+**Nullable items and values aren't visible in the generated code.**
+`listOfNullable` and `mapOfNullable` upgrade correctly, and the validator
+accepts `[null]` and `{home: null}`. But neither generator writes
+`List<@Nullable Address>` or `List<Address?>`; both emit the same type as for a
+plain list. That is a limit of the generators, not of the upgrade.
+
+## Layout
+
+```
+fixtures/   the 3.0 fixture
+verify/     expect.json, verify.mjs (corpus, parity, strict validation), codegen.mjs
+java/       OpenApi31Upgrader.java (the copyable unit), Cli.java, pom.xml
+csharp/     OpenApiUpgrade/ (the copyable unit, as a library), OpenApiUpgrade.Cli/
+run.sh      build both, verify, codegen
+```

@@ -5,8 +5,10 @@ explorer.
 
 It is a rule-for-rule port of Scalar's 3.0 → 3.1 upgrader
 (`upgradeFromThreeToThreeOne`, `@scalar/openapi-upgrader` 0.4.6) plus one rule
-Scalar lacks. That rule handles the **two-item `allOf`**, the way most
-hand-written 3.0 documents make a referenced schema nullable:
+Scalar lacks: **every nullable `allOf` comes out as
+`anyOf: [X, {type: 'null'}]`**, whether the `nullable` sits on the wrapper or in
+a member. The common case is the two-item `allOf`, the way most hand-written
+3.0 documents make a referenced schema nullable:
 
 ```yaml
 billingAddress:
@@ -29,8 +31,14 @@ billingAddress:
 Scalar leaves the member's `nullable` in place. 3.1 has no `nullable` keyword,
 so the field silently stops being nullable: a strict validator rejects `null`,
 openapi-generator emits `@Nonnull Address` in Java and `Address` in C#, and Ajv
-refuses to compile the schema at all. The tables under
-[Verification](#verification) show this.
+refuses to compile the schema at all. A `type` on the wrapper
+(`{type: object, nullable: true, allOf: [$ref]}`) fails the same way: Scalar
+writes `type: [object, 'null']` beside the `allOf`, and the `$ref` still
+rejects `null`. The tables under [Verification](#verification) show this.
+
+The `anyOf` form keeps one definition per referenced type. Java and C# reuse
+`Address` or `Status` and mark the property `@Nullable` or `?`; they don't
+generate a nested enum or a wrapper model.
 
 ## Using it
 
@@ -39,7 +47,7 @@ into a project:
 
 | | file | works on |
 |---|---|---|
-| Java 8+ | [`java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java`](java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java) | `Map<String, Object>` / `List<Object>` trees, the shape Jackson's `readValue(…, Map.class)` and SnakeYAML both produce. It doesn't depend on Jackson, so it works the same under Jackson 2 or 3. |
+| Java 21+ | [`java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java`](java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java) | `Map<String, Object>` / `List<Object>` trees, the shape Jackson's `readValue(…, Map.class)` and SnakeYAML both produce. It doesn't depend on Jackson, so it works the same under Jackson 2 or 3. |
 | .NET 8+ | [`csharp/OpenApiUpgrade/OpenApi31Upgrader.cs`](csharp/OpenApiUpgrade/OpenApi31Upgrader.cs) | `System.Text.Json.Nodes`, in the box |
 
 ```java
@@ -47,6 +55,12 @@ Map<String, Object> doc = mapper.readValue(json, new TypeReference<LinkedHashMap
 List<OpenApi31Upgrader.Note> notes = new ArrayList<>();
 Map<String, Object> upgraded = OpenApi31Upgrader.upgrade(doc, notes);
 ```
+
+`Note` is a record: `note.path()`, `note.kind()`, `note.message()`. The Java
+file uses records, pattern matching for `switch` and `instanceof`, and
+sequenced collections, so it needs Java 21, the LTS before 25. The upgraded
+document is built from mutable `LinkedHashMap`s and `ArrayList`s, so you can
+keep editing it.
 
 ```csharp
 var notes = new List<UpgradeNote>();
@@ -61,7 +75,7 @@ namespace freely; nothing depends on it.
 
 | kind | meaning |
 |---|---|
-| `nullable-allof` | the two-item `allOf` was rewritten |
+| `nullable-allof` | a nullable `allOf` was rewritten |
 | `nullable-disputed` | the wrapper and a member disagree on `nullable`; the wrapper won |
 | `nullable-ignored` | a `nullable: true` had nothing to attach to and was left in place, where 3.1 ignores it. Worth fixing by hand. |
 
@@ -85,28 +99,39 @@ because it has no JSON form.
 
 ## What the rule matches
 
-The rule rewrites a schema only when it has exactly this shape:
+Every 3.0 spelling of a nullable `allOf` becomes `anyOf: [X, {type: 'null'}]`:
 
-- **The wrapper** holds only `allOf`, annotations (`title`, `description`,
-  `deprecated`, `default`, `example`, `examples`, `externalDocs`, `readOnly`,
-  `writeOnly`), `x-` extensions and `nullable`.
-- **Exactly one member is structural.** Usually it's the `$ref`, but it can be
-  any schema.
-- **Every other member is a marker:** nothing but `nullable`, at most a plain
-  `type`, annotations and extensions. At least one marker declares `nullable`.
+| 3.0 | where the `nullable` is | Scalar alone |
+|---|---|---|
+| `allOf: [X, {nullable: true, description}]` | in a member (1B) | leaves `nullable` in the member, where 3.1 ignores it |
+| `{nullable: true, allOf: [X]}` | on the wrapper (1A) | already `anyOf` |
+| `{type: object, nullable: true, allOf: [X]}` | on a typed wrapper (Redocly) | `type: [object, 'null']` beside the `allOf`; null still fails X |
+| `{nullable: true, allOf: [X, {description}]}` | on the wrapper, prose in a member | `anyOf` with the prose member buried in the non-null branch |
 
-The rewrite merges the markers' annotations into the wrapper and drops the
-marker's `type`, since the referenced schema already says what the value is.
-The result is `nullable: true` beside a single-member `allOf`, which Scalar's
-existing rule then turns into `anyOf: [X, {type: 'null'}]`. Because both
-spellings end up on one path, they upgrade identically.
+The members split into two kinds:
+- **Structural members**, usually the `$ref`, though any schema counts.
+- **Markers:** nothing but `nullable`, at most a plain `type`, annotations
+  (`title`, `description`, `deprecated`, `default`, `example`, `examples`,
+  `externalDocs`, `readOnly`, `writeOnly`) and `x-` extensions.
+
+Markers fold into the wrapper. Their `type` is dropped, since the structural
+member already says what the value is. The wrapper may hold only `allOf`,
+`nullable`, a plain `type`, annotations and extensions. Anything else on it,
+such as its own `properties`, means it's more than a wrapper, and it's left to
+Scalar's rules.
+
+A **wrapper `type`** is dropped when the one structural member is a `$ref`, so
+the non-null branch is the referenced type itself and generators reuse it.
+Otherwise it moves into the non-null branch, `anyOf: [{type, allOf: [...]},
+{type: 'null'}]`, where it still constrains the members.
 
 | case | result |
 |---|---|
 | `nullable: false` in the member | annotations hoisted, `allOf: [X]` kept, not nullable |
 | annotation on both wrapper and member | the wrapper's wins, as in the explorer (`compose.ts`): prose on the position is about this use |
 | `nullable` on both, disagreeing | the wrapper's wins, with a `nullable-disputed` note |
-| two structural members plus a nullable marker | left alone. This is real composition, and the marker gets a `nullable-ignored` note |
+| several structural members, `nullable` on the wrapper | `anyOf: [{allOf: [...]}, {type: 'null'}]`, with markers folded into the wrapper |
+| several structural members, `nullable` only in a member | left alone. This is composition, and nothing says which member the marker qualifies. The marker gets a `nullable-ignored` note |
 | inside `example`, `default`, `enum`, `const` | left alone, by the same data-value guard Scalar uses |
 
 **One deliberate departure from the explorer:** a marker with a `type` (Redocly
@@ -151,7 +176,7 @@ Everything runs in containers: Maven/JDK 21, the .NET 10 SDK, and Node 22.
 things:
 
 1. **The C# and Java builds.** The C# library builds for `net8.0` and
-   `net10.0`, and the Java one with `--release 17`. Both treat warnings as
+   `net10.0`, and the Java one with `--release 21`. Both treat warnings as
    errors.
 2. **The corpus.** It is every OpenAPI 3.0 document in the repository: this
    tool's fixture, the explorer's `fixtures/`, and `schema-lab/specs/`. That
@@ -163,7 +188,7 @@ things:
 4. **Port = Scalar.** Every place our output differs from Scalar's must be at
    a path where we reported a `nullable-allof` rewrite. Every reported rewrite
    must actually differ from Scalar. Anywhere else, the port has to say exactly
-   what Scalar says. That came to 22 rewrites across the corpus.
+   what Scalar says. That came to 30 rewrites across the corpus.
 5. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
    accepts Scalar's.
 6. **[`verify/expect.json`](verify/expect.json)** gives the fixture's exact
@@ -180,8 +205,10 @@ The fixture,
 [`fixtures/nullable-refs.3.0.yaml`](fixtures/nullable-refs.3.0.yaml), covers
 each kind of thing a property can reference: an object, an enum, a list
 component and a dictionary component. Each comes plain, as 1B, as 1B with a
-typed member, and as 1A. There are also inline nullable lists and
-dictionaries, and lists and dictionaries of nullable references.
+typed member, as 1A, and as 1A with a typed wrapper. There are also inline
+nullable lists and dictionaries, lists and dictionaries of nullable
+references, an untyped wrapper with its prose in a member, and a typed wrapper
+over inline members.
 
 Results from the last run:
 
@@ -196,19 +223,25 @@ Results from the last run:
 | `obj1A` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
 | `objTwoStructural` | reject | won't compile (left alone) | won't compile | `@Nonnull AccountObjTwoStructural` | `AccountObjTwoStructural` | same | same |
 | `objViaAlias` | accept | A A R | won't compile | `@Nullable MaybeAddress` | `MaybeAddress?` | `@Nonnull MaybeAddress` ✗ | `MaybeAddress` ✗ |
+| `objTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
+| `obj1AMemberProse` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
+| `objTypedWrapperInline` | accept | A A R | R A R ✗ | `@Nullable AccountObjTypedWrapperInline` | `AccountObjTypedWrapperInline?` | `@Nonnull AccountObjTypedWrapperInline` ✗ | `AccountObjTypedWrapperInline` ✗ |
 | `enumPlain` | reject | R A R | R A R | `@Nonnull Status` | `Status` | `@Nonnull Status` | `Status` |
 | `enum1B` | accept | A A R | won't compile | `@Nullable Status` | `Status?` | `@Nonnull Status` ✗ | `Status` ✗ |
 | `enum1BTyped` | accept | A A R | R A R ✗ | `@Nullable Status` | `Status?` | `@Nonnull Status` ✗ | `Status` ✗ |
 | `enum1A` | accept | A A R | A A R | `@Nullable Status` | `Status?` | `@Nullable Status` | `Status?` |
+| `enumTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Status` | `Status?` | `@Nonnull Status` ✗ | `Status` ✗ |
 | `listPlain` | reject | R A R | R A R | `@Nonnull List<Address>` | `List<Address>` | same | same |
 | `list1B` | accept | A A R | won't compile | `@Nullable List<Address>` | `List<Address>?` | `@Nonnull List<Address>` ✗ | `List<Address>` ✗ |
 | `list1BTyped` | accept | A A R | R A R ✗ | `@Nullable List<Address>` | `List<Address>?` | `@Nonnull List` ✗ | `List` ✗ |
 | `listInline` | accept | A A R | A A R | `@Nullable List<Address>` | `List<Address>?` | same | same |
 | `listOfNullable` | reject; `[null]` accept | R A R, `[null]` A | won't compile | `@Nonnull List<Address>` | `List<Address>` | same | same |
+| `listTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable List<Address>` | `List<Address>?` | `@Nullable List<Object>` ✗ | `List<Object>?` ✗ |
 | `mapPlain` | reject | R A R | R A R | `@Nonnull Map<String, Address>` | `Dictionary<string, Address>` | same | same |
 | `map1B` | accept | A A R | won't compile | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | `@Nonnull Map<String, Address>` ✗ | `Dictionary<string, Address>` ✗ |
 | `mapInline` | accept | A A R | A A R | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | same | same |
 | `mapOfNullable` | reject; `{home: null}` accept | R A R, `{home: null}` A | won't compile | `@Nonnull Map<String, Address>` | `Dictionary<string, Address>` | same | same |
+| `mapTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | `@Nonnull Map<String, Address>` ✗ | `Dictionary<string, Address>` ✗ |
 
 "Won't compile" means Ajv refuses the schema: `"nullable" cannot be used
 without "type"`. `run.sh` regenerates both tables in `out/strict.md` and

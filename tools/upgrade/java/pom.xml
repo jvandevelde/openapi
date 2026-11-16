@@ -11,8 +11,8 @@
   <description>OpenAPI 3.0 to 3.1 upgrader: a port of Scalar's, plus the two-item allOf nullable idiom.</description>
 
   <properties>
-    <!-- The Spring Boot 3 baseline. OpenApi31Upgrader.java itself needs nothing newer than Java 8. -->
-    <maven.compiler.release>17</maven.compiler.release>
+    <!-- Java 21 (LTS): records, pattern matching for switch, sequenced collections. -->
+    <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <jackson.version>2.18.2</jackson.version>
   </properties>

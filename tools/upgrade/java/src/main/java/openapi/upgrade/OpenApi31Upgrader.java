@@ -1,11 +1,12 @@
 package openapi.upgrade;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -24,13 +25,15 @@ import java.util.regex.Pattern;
  * </pre>
  *
  * becomes {@code {description: ..., anyOf: [{$ref: ...}, {type: 'null'}]}}. Scalar leaves the member's
- * {@code nullable} behind as a keyword 3.1 does not have, so the field silently stops being nullable.
+ * {@code nullable} behind as a keyword 3.1 does not have, so the field silently stops being nullable. The same
+ * rule covers {@code nullable} on a wrapper that also has a {@code type}, and on a wrapper whose prose is in a
+ * member: every nullable {@code allOf} comes out as {@code anyOf: [X, {type: 'null'}]}.
  *
- * <p>This class has no dependencies. The document is a tree of {@code Map<String, Object>},
- * {@code List<Object>}, strings, numbers, booleans and nulls — what Jackson
- * ({@code mapper.readValue(json, Map.class)}) and SnakeYAML produce. Maps must not contain cycles
- * (a recursive YAML anchor does). The input is not modified; the result shares no maps or lists with it,
- * except lists nested directly inside lists, which Scalar does not traverse either.
+ * <p>Java 21; no dependencies. The document is a tree of {@code Map<String, Object>}, {@code List<Object>},
+ * strings, numbers, booleans and nulls — what Jackson ({@code mapper.readValue(json, Map.class)}) and SnakeYAML
+ * produce. Maps must not contain cycles (a recursive YAML anchor does). The input is not modified; the result is
+ * built from mutable {@link LinkedHashMap}s and {@link ArrayList}s and shares none with the input, except lists
+ * nested directly inside lists, which Scalar does not traverse either.
  *
  * <p>Copy this one file into a project as it is.
  */
@@ -39,9 +42,14 @@ public final class OpenApi31Upgrader {
   /** The version written into upgraded documents, as Scalar does. */
   public static final String TARGET_VERSION = "3.1.1";
 
-  /** Something the upgrade did, or could not do, at a place in the document. */
-  public static final class Note {
-    /** The two-item {@code allOf} idiom was rewritten. */
+  /**
+   * Something the upgrade did, or could not do, at a place in the document.
+   *
+   * @param path a JSON Pointer into the upgraded document
+   * @param kind one of {@link #NULLABLE_ALLOF}, {@link #NULLABLE_DISPUTED}, {@link #NULLABLE_IGNORED}
+   */
+  public record Note(String path, String kind, String message) {
+    /** A nullable {@code allOf} was rewritten. */
     public static final String NULLABLE_ALLOF = "nullable-allof";
     /** The wrapper and a member of the idiom disagree about {@code nullable}; the wrapper won. */
     public static final String NULLABLE_DISPUTED = "nullable-disputed";
@@ -50,17 +58,6 @@ public final class OpenApi31Upgrader {
      * position is no longer nullable.
      */
     public static final String NULLABLE_IGNORED = "nullable-ignored";
-
-    /** A JSON Pointer into the upgraded document. */
-    public final String path;
-    public final String kind;
-    public final String message;
-
-    Note(String path, String kind, String message) {
-      this.path = path;
-      this.kind = kind;
-      this.message = message;
-    }
 
     @Override
     public String toString() {
@@ -83,12 +80,11 @@ public final class OpenApi31Upgrader {
    */
   public static Map<String, Object> upgrade(Map<String, Object> document, List<Note> notes) {
     if (document == null) return null;
-    Object version = document.get("openapi");
-    if (!(version instanceof String) || !((String) version).startsWith("3.0")) return document;
+    if (!(document.get("openapi") instanceof String version) || !version.startsWith("3.0")) return document;
 
-    Map<String, Object> root = new LinkedHashMap<>(document);
+    var root = new LinkedHashMap<>(document);
     root.put("openapi", TARGET_VERSION);
-    return traverse(root, new ArrayList<>(), notes == null ? new ArrayList<>() : notes);
+    return traverse(root, List.of(), notes == null ? new ArrayList<>() : notes);
   }
 
   // -- traversal ---------------------------------------------------------------------------------
@@ -98,122 +94,126 @@ public final class OpenApi31Upgrader {
    * which has to run before the children so that the idiom's member is gone before anything visits it.
    */
   private static Map<String, Object> traverse(Map<String, Object> content, List<String> path, List<Note> notes) {
-    Map<String, Object> node = content;
-    Map<String, Object> rewritten = rewriteNullableAllOf(content, path, notes);
-    if (rewritten != null) node = rewritten;
+    var node = rewriteNullableAllOf(content, path, notes).orElse(content);
 
-    Map<String, Object> result = new LinkedHashMap<>();
-    for (Map.Entry<String, Object> entry : node.entrySet()) {
-      String key = entry.getKey();
-      Object value = entry.getValue();
-      List<String> childPath = append(path, key);
-      if (value instanceof List) {
-        List<?> items = (List<?>) value;
-        List<Object> copy = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-          Object item = items.get(i);
-          copy.add(item instanceof Map ? traverse(asMap(item), append(childPath, Integer.toString(i)), notes) : item);
+    var result = new LinkedHashMap<String, Object>();
+    node.forEach((key, value) -> {
+      var childPath = append(path, key);
+      result.put(key, switch (value) {
+        case List<?> items -> {
+          var copy = new ArrayList<>(items.size());
+          for (int i = 0; i < items.size(); i++) {
+            var item = items.get(i);
+            copy.add(item instanceof Map<?, ?> ? traverse(asMap(item), append(childPath, Integer.toString(i)), notes) : item);
+          }
+          yield copy;
         }
-        result.put(key, copy);
-      } else if (value instanceof Map) {
-        result.put(key, traverse(asMap(value), childPath, notes));
-      } else {
-        result.put(key, value);
-      }
-    }
+        case Map<?, ?> map -> traverse(asMap(map), childPath, notes);
+        case null, default -> value;
+      });
+    });
     return applyChanges(result, path, notes);
   }
 
-  // -- the two-item allOf (not in Scalar) --------------------------------------------------------
+  // -- nullable allOf (not in Scalar) ------------------------------------------------------------
 
   /**
-   * Rewrites {@code allOf: [X, {nullable: true, ...annotations}]} into the shape Scalar already upgrades,
+   * Rewrites every 3.0 spelling of a nullable {@code allOf} into the shape Scalar already upgrades,
    * {@code {...annotations, nullable: true, allOf: [X]}}, which {@link #applyChanges} then turns into
-   * {@code anyOf: [X, {type: 'null'}]}.
+   * {@code anyOf: [X, {type: 'null'}]}. The {@code nullable} may be on the wrapper or in a member:
    *
-   * <p>Only exactly that shape: one structural member, every other member a marker (nothing but
-   * {@code nullable}, a {@code type}, annotations and extensions), at least one marker saying
-   * {@code nullable}, and nothing on the wrapper but annotations, extensions and {@code nullable}. Two
-   * structural members are real composition and are left alone. A marker's {@code type} is dropped: the
-   * referenced schema already says what the value is.
+   * <pre>
+   * allOf: [X, {nullable: true, description: ...}]           1B: in a member
+   * {type: object, nullable: true, allOf: [X]}               1A with a type on the wrapper (Redocly)
+   * {nullable: true, allOf: [X, {description: ...}]}         1A with the prose in a member
+   * </pre>
    *
-   * <p>Annotations on the wrapper win over a member's, as they do in the explorer: prose written on the
-   * position is about this use. The same goes for {@code nullable}.
+   * <p>Scalar handles only an untyped wrapper over plain members. With a {@code type} on the wrapper its
+   * typed-nullable rule writes {@code type: [object, 'null']} beside the {@code allOf}, which still rejects null
+   * because X does; with {@code nullable} in a member it leaves the keyword behind, where 3.1 ignores it.
+   *
+   * <p>Members split into structural ones and markers (nothing but {@code nullable}, a plain {@code type},
+   * annotations and extensions). Markers fold into the wrapper and their {@code type} is dropped: the structural
+   * member already says what the value is. The wrapper may hold nothing but {@code allOf}, {@code nullable}, a
+   * plain {@code type}, annotations and extensions. Annotations on the wrapper win over a member's, as they do in
+   * the explorer: prose written on the position is about this use. The same goes for {@code nullable}.
+   *
+   * <p>A wrapper {@code type} is dropped when the one structural member is a {@code $ref}, so the branch is the
+   * referenced type itself and generators reuse it; otherwise it moves into the non-null branch,
+   * {@code {type, allOf: [...]}}, where it still constrains the members.
+   *
+   * <p>Left alone: several structural members with the {@code nullable} only in a member, which is composition
+   * and says nothing about which member it qualifies; and an untyped wrapper with no markers, which is Scalar's
+   * own 1A rule and needs nothing here.
    */
-  private static Map<String, Object> rewriteNullableAllOf(Map<String, Object> schema, List<String> path, List<Note> notes) {
-    if (isInsideDataValue(path)) return null;
-    Object allOf = schema.get("allOf");
-    if (!(allOf instanceof List)) return null;
-    for (String key : schema.keySet()) {
-      if (!key.equals("allOf") && !key.equals("nullable") && !ANNOTATION_KEYWORDS.contains(key) && !key.startsWith("x-")) {
-        return null;
-      }
+  private static Optional<Map<String, Object>> rewriteNullableAllOf(Map<String, Object> schema, List<String> path, List<Note> notes) {
+    if (isInsideDataValue(path)) return Optional.empty();
+    if (!(schema.get("allOf") instanceof List<?> allOf)) return Optional.empty();
+    var type = optional(schema.get("type"), String.class);
+    if (schema.containsKey("type") && type.isEmpty()) return Optional.empty();
+    boolean wrapperOnly = schema.keySet().stream().allMatch(key -> switch (key) {
+      case "allOf", "nullable", "type" -> true;
+      default -> isAnnotationOrExtension(key);
+    });
+    if (!wrapperOnly) return Optional.empty();
+
+    var structural = new ArrayList<Object>();
+    var markers = new ArrayList<Map<String, Object>>();
+    for (var member : allOf) {
+      if (!(member instanceof Map<?, ?>)) return Optional.empty();
+      var map = asMap(member);
+      if (isMarker(map)) markers.add(map);
+      else structural.add(map);
+    }
+    if (structural.isEmpty()) return Optional.empty();
+    var wrapperNullable = optional(schema.get("nullable"), Boolean.class);
+    // The last marker to declare it, as later members override earlier ones.
+    var memberNullable = markers.stream()
+        .flatMap(marker -> optional(marker.get("nullable"), Boolean.class).stream())
+        .reduce((earlier, later) -> later);
+    if (wrapperNullable.isEmpty() && memberNullable.isEmpty()) return Optional.empty();
+    if (wrapperNullable.isEmpty() && structural.size() > 1) return Optional.empty();
+    if (markers.isEmpty() && type.isEmpty()) return Optional.empty();
+    boolean nullable = wrapperNullable.or(() -> memberNullable).orElseThrow();
+    if (markers.isEmpty() && !nullable) return Optional.empty();
+
+    var pointer = pointer(path);
+    if (wrapperNullable.isPresent() && memberNullable.isPresent() && !wrapperNullable.equals(memberNullable)) {
+      notes.add(new Note(pointer, Note.NULLABLE_DISPUTED, "the allOf wrapper says nullable: " + wrapperNullable.get()
+          + " and a member says " + memberNullable.get() + "; the wrapper wins"));
     }
 
-    Map<String, Object> structural = null;
-    List<Map<String, Object>> markers = new ArrayList<>();
-    for (Object member : (List<?>) allOf) {
-      if (!(member instanceof Map)) return null;
-      Map<String, Object> map = asMap(member);
-      if (isMarker(map)) {
-        markers.add(map);
-      } else if (structural == null) {
-        structural = map;
-      } else {
-        return null;
-      }
-    }
-    if (structural == null) return null;
-    Boolean memberNullable = null;
-    for (Map<String, Object> marker : markers) {
-      if (marker.get("nullable") instanceof Boolean) memberNullable = (Boolean) marker.get("nullable");
-    }
-    if (memberNullable == null) return null;
-
-    String pointer = pointer(path);
-    boolean nullable = memberNullable;
-    if (schema.get("nullable") instanceof Boolean) {
-      nullable = (Boolean) schema.get("nullable");
-      if (nullable != memberNullable) {
-        notes.add(new Note(pointer, Note.NULLABLE_DISPUTED,
-            "the allOf wrapper says nullable: " + nullable + " and a member says " + memberNullable + "; the wrapper wins"));
-      }
+    var out = new LinkedHashMap<String, Object>();
+    schema.forEach((key, value) -> {
+      if (!key.equals("allOf") && !key.equals("nullable") && !(nullable && key.equals("type"))) out.put(key, value);
+    });
+    var own = new HashSet<>(out.keySet());
+    own.add("type");
+    for (var marker : markers) {
+      marker.forEach((key, value) -> {
+        if (!key.equals("nullable") && !own.contains(key)) out.put(key, value);
+      });
     }
 
-    Map<String, Object> out = new LinkedHashMap<>();
-    for (Map.Entry<String, Object> entry : schema.entrySet()) {
-      if (!entry.getKey().equals("allOf") && !entry.getKey().equals("nullable")) out.put(entry.getKey(), entry.getValue());
-    }
-    Set<String> own = new LinkedHashSet<>(out.keySet());
-    for (Map<String, Object> marker : markers) {
-      for (Map.Entry<String, Object> entry : marker.entrySet()) {
-        String key = entry.getKey();
-        if (key.equals("nullable") || key.equals("type") || own.contains(key)) continue;
-        out.put(key, entry.getValue());
-      }
-    }
+    List<Object> members = structural;
+    boolean singleRef = structural.size() == 1 && asMap(structural.getFirst()).containsKey("$ref");
+    if (nullable && type.isPresent() && !singleRef) members = list(map("type", type.get(), "allOf", structural));
     if (nullable) out.put("nullable", true);
-    List<Object> single = new ArrayList<>();
-    single.add(structural);
-    out.put("allOf", single);
+    out.put("allOf", members);
 
     notes.add(new Note(pointer, Note.NULLABLE_ALLOF, nullable
-        ? "allOf with a nullable member rewritten as anyOf [member, {type: null}]"
+        ? "nullable allOf rewritten as anyOf [member, {type: null}]"
         : "allOf member with nullable: false folded into the wrapper; not nullable"));
-    return out;
+    return Optional.of(out);
   }
 
   /** A member that only annotates: {@code nullable}, at most a plain {@code type}, annotations and extensions. */
   private static boolean isMarker(Map<String, Object> member) {
-    for (Map.Entry<String, Object> entry : member.entrySet()) {
-      String key = entry.getKey();
-      if (key.equals("type")) {
-        if (!(entry.getValue() instanceof String)) return false;
-      } else if (!key.equals("nullable") && !ANNOTATION_KEYWORDS.contains(key) && !key.startsWith("x-")) {
-        return false;
-      }
-    }
-    return true;
+    return member.entrySet().stream().allMatch(entry -> switch (entry.getKey()) {
+      case "type" -> entry.getValue() instanceof String;
+      case "nullable" -> true;
+      default -> isAnnotationOrExtension(entry.getKey());
+    });
   }
 
   // -- Scalar's rules ----------------------------------------------------------------------------
@@ -223,35 +223,22 @@ public final class OpenApi31Upgrader {
     if (isInsideDataValue(path)) return schema;
 
     // 1. Handle nullable types.
-    if (schema.containsKey("type") && Boolean.TRUE.equals(schema.get("nullable"))) {
-      List<Object> type = new ArrayList<>();
-      type.add(schema.get("type"));
-      type.add("null");
-      schema.put("type", type);
+    boolean nullableTrue = Boolean.TRUE.equals(schema.get("nullable"));
+    if (nullableTrue && schema.containsKey("type")) {
+      schema.put("type", list(schema.get("type"), "null"));
       schema.remove("nullable");
     }
     // 1b. Handle nullable `$ref` patterns: `nullable: true` beside a `$ref`, or beside an `allOf` wrapping one.
-    else if (Boolean.TRUE.equals(schema.get("nullable")) && !schema.containsKey("type")) {
-      if (schema.get("$ref") instanceof String) {
-        Map<String, Object> out = without(schema, "nullable", "$ref");
-        Map<String, Object> ref = new LinkedHashMap<>();
-        ref.put("$ref", schema.get("$ref"));
-        out.put("anyOf", nullUnion(ref));
+    else if (nullableTrue) {
+      if (schema.get("$ref") instanceof String ref) {
+        var out = without(schema, "nullable", "$ref");
+        out.put("anyOf", nullUnion(map("$ref", ref)));
         return out;
       }
-      if (schema.get("allOf") instanceof List) {
-        List<?> allOf = (List<?>) schema.get("allOf");
-        Map<String, Object> out = without(schema, "nullable", "allOf");
+      if (schema.get("allOf") instanceof List<?> allOf) {
+        var out = without(schema, "nullable", "allOf");
         // A single-member `allOf` unwraps so the union reads `anyOf: [<member>, {type: 'null'}]`.
-        Object base = allOf;
-        if (allOf.size() == 1) {
-          base = allOf.get(0);
-        } else {
-          Map<String, Object> wrapped = new LinkedHashMap<>();
-          wrapped.put("allOf", allOf);
-          base = wrapped;
-        }
-        out.put("anyOf", nullUnion(base));
+        out.put("anyOf", nullUnion(allOf.size() == 1 ? allOf.getFirst() : map("allOf", allOf)));
         return out;
       }
       // A union arm that says nothing but `nullable: true` is how some 3.0 exporters spell "or null".
@@ -266,92 +253,81 @@ public final class OpenApi31Upgrader {
     }
 
     // 2. Handle exclusiveMinimum and exclusiveMaximum.
-    if (Boolean.TRUE.equals(schema.get("exclusiveMinimum")) && schema.containsKey("minimum")) {
-      schema.put("exclusiveMinimum", schema.get("minimum"));
-      schema.remove("minimum");
-    } else if (schema.get("exclusiveMinimum") instanceof Boolean) {
-      schema.remove("exclusiveMinimum");
-    }
-    if (Boolean.TRUE.equals(schema.get("exclusiveMaximum")) && schema.containsKey("maximum")) {
-      schema.put("exclusiveMaximum", schema.get("maximum"));
-      schema.remove("maximum");
-    } else if (schema.get("exclusiveMaximum") instanceof Boolean) {
-      schema.remove("exclusiveMaximum");
-    }
+    exclusiveBound(schema, "exclusiveMinimum", "minimum");
+    exclusiveBound(schema, "exclusiveMaximum", "maximum");
 
     // 3. Handle examples. Skip inside an examples map, and where `example` is a member name.
     boolean insideExamplesMap = false;
-    for (int i = 1; i < path.size(); i++) {
-      if (path.get(i).equals("examples") && !isNamedSchemaMap(path.subList(0, i))) {
-        insideExamplesMap = true;
-        break;
-      }
+    for (int i = 1; i < path.size() && !insideExamplesMap; i++) {
+      insideExamplesMap = path.get(i).equals("examples") && !isNamedSchemaMap(path.subList(0, i));
     }
     if (schema.containsKey("example") && !insideExamplesMap && !isNamedSchemaMap(path)) {
-      Object example = schema.get("example");
-      if (isSchemaPath(path)) {
-        List<Object> examples = new ArrayList<>();
-        examples.add(example);
-        schema.put("examples", examples);
-      } else {
-        Map<String, Object> value = new LinkedHashMap<>();
-        value.put("value", example);
-        Map<String, Object> examples = new LinkedHashMap<>();
-        examples.put("default", value);
-        schema.put("examples", examples);
-      }
-      schema.remove("example");
+      var example = schema.remove("example");
+      schema.put("examples", isSchemaPath(path) ? list(example) : map("default", map("value", example)));
     }
 
     // 4. Handle older formats.
-    Object type = schema.get("type");
-    if ("string".equals(type) || (type instanceof List && ((List<?>) type).contains("string"))) {
-      Map<String, Object> rest = without(schema, "format");
-      if ("binary".equals(schema.get("format"))) {
-        // Raw binary is outside JSON Schema's types, including nullable type unions.
-        Map<String, Object> binary = without(rest, "type");
-        int size = path.size();
-        boolean hasMediaType = size >= 3 && path.get(size - 1).equals("schema") && path.get(size - 3).equals("content");
-        if (hasMediaType) return binary;
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("contentMediaType", "application/octet-stream");
-        out.putAll(binary);
-        return out;
-      }
-      if ("base64".equals(schema.get("format")) || "byte".equals(schema.get("format"))) {
-        rest.put("contentEncoding", "base64");
-        return rest;
+    var type = schema.get("type");
+    if ("string".equals(type) || (type instanceof List<?> types && types.contains("string"))) {
+      var rest = without(schema, "format");
+      switch (optional(schema.get("format"), String.class).orElse("")) {
+        case "binary" -> {
+          // Raw binary is outside JSON Schema's types, including nullable type unions.
+          var binary = without(rest, "type");
+          int size = path.size();
+          boolean hasMediaType = size >= 3 && path.getLast().equals("schema") && path.get(size - 3).equals("content");
+          if (hasMediaType) return binary;
+          var out = map("contentMediaType", "application/octet-stream");
+          out.putAll(binary);
+          return out;
+        }
+        case "base64", "byte" -> {
+          rest.put("contentEncoding", "base64");
+          return rest;
+        }
+        default -> {}
       }
     }
 
     // 5. Handle x-webhooks, at the document root only.
     if (schema.containsKey("x-webhooks") && path.isEmpty()) {
-      schema.put("webhooks", schema.get("x-webhooks"));
-      schema.remove("x-webhooks");
+      schema.put("webhooks", schema.remove("x-webhooks"));
     }
     return schema;
+  }
+
+  private static void exclusiveBound(Map<String, Object> schema, String exclusive, String bound) {
+    if (Boolean.TRUE.equals(schema.get(exclusive)) && schema.containsKey(bound)) {
+      schema.put(exclusive, schema.remove(bound));
+    } else if (schema.get(exclusive) instanceof Boolean) {
+      schema.remove(exclusive);
+    }
   }
 
   // -- Scalar's path predicates ------------------------------------------------------------------
 
   // Segments whose value is a map of *named* subschemas.
-  private static final Set<String> NAMED_SCHEMA_MAP_SEGMENTS = setOf("properties", "patternProperties", "$defs", "definitions");
+  private static final Set<String> NAMED_SCHEMA_MAP_SEGMENTS = Set.of("properties", "patternProperties", "$defs", "definitions");
   // Keywords whose value is arbitrary data rather than a schema.
-  private static final Set<String> DATA_KEYWORDS = setOf("example", "default", "const", "enum");
+  private static final Set<String> DATA_KEYWORDS = Set.of("example", "default", "const", "enum");
   // Keywords that only describe a schema.
-  private static final Set<String> ANNOTATION_KEYWORDS = setOf(
+  private static final Set<String> ANNOTATION_KEYWORDS = Set.of(
       "title", "description", "deprecated", "default", "example", "examples", "externalDocs", "readOnly", "writeOnly");
   // From @scalar/helpers isSchemaPath.
-  private static final Set<String> SCHEMA_SEGMENTS = setOf(
+  private static final Set<String> SCHEMA_SEGMENTS = Set.of(
       "properties", "items", "allOf", "anyOf", "oneOf", "not", "additionalProperties", "schema", "schemas");
-  private static final Set<String> USER_KEYED_MAPS = setOf(
+  private static final Set<String> USER_KEYED_MAPS = Set.of(
       "paths", "webhooks", "responses", "content", "headers", "examples", "links", "encoding", "variables",
       "parameters", "requestBodies", "securitySchemes", "pathItems", "scopes");
   private static final Pattern INDEX = Pattern.compile("^\\d+$");
 
+  private static boolean isAnnotationOrExtension(String key) {
+    return ANNOTATION_KEYWORDS.contains(key) || key.startsWith("x-");
+  }
+
   private static boolean isNamedSchemaMap(List<String> path) {
     if (path.isEmpty()) return false;
-    String last = path.get(path.size() - 1);
+    var last = path.getLast();
     if (last.equals("schemas") && path.size() >= 2 && path.get(path.size() - 2).equals("components")) return true;
     return NAMED_SCHEMA_MAP_SEGMENTS.contains(last);
   }
@@ -363,7 +339,7 @@ public final class OpenApi31Upgrader {
 
   private static boolean isInsideDataValue(List<String> path) {
     for (int index = 0; index < path.size(); index++) {
-      String segment = path.get(index);
+      var segment = path.get(index);
       if (DATA_KEYWORDS.contains(segment) && !isNamedSchemaMap(path.subList(0, index)) && !isDefaultResponse(path, index)) {
         return true;
       }
@@ -376,9 +352,9 @@ public final class OpenApi31Upgrader {
   }
 
   private static boolean isSchemaPath(List<String> path) {
-    List<String> segments = path.size() >= 2 && path.get(0).equals("x-ext") ? path.subList(2, path.size()) : path;
+    var segments = path.size() >= 2 && path.getFirst().equals("x-ext") ? path.subList(2, path.size()) : path;
     int userKeySegments = 0;
-    for (String segment : segments) {
+    for (var segment : segments) {
       if (userKeySegments > 0) {
         userKeySegments--;
         continue;
@@ -396,40 +372,43 @@ public final class OpenApi31Upgrader {
   private static boolean isUnionArm(List<String> path) {
     if (path.size() < 2 || !isSchemaPath(path.subList(0, path.size() - 2))) return false;
     for (int index = 0; index < path.size(); index++) {
-      List<String> parent = path.subList(0, index);
+      var parent = path.subList(0, index);
       if (path.get(index).startsWith("x-") && isSchemaPath(parent) && !isNamedSchemaMap(parent)) return false;
     }
-    String keyword = path.get(path.size() - 2);
-    String index = path.get(path.size() - 1);
-    return (keyword.equals("oneOf") || keyword.equals("anyOf")) && INDEX.matcher(index).matches();
+    var keyword = path.get(path.size() - 2);
+    return (keyword.equals("oneOf") || keyword.equals("anyOf")) && INDEX.matcher(path.getLast()).matches();
   }
 
   private static boolean isNullableOnly(Map<String, Object> schema) {
-    for (String key : schema.keySet()) {
-      if (!key.equals("nullable") && !ANNOTATION_KEYWORDS.contains(key) && !key.startsWith("x-")) return false;
-    }
-    return true;
+    return schema.keySet().stream().allMatch(key -> key.equals("nullable") || isAnnotationOrExtension(key));
   }
 
   // -- helpers -----------------------------------------------------------------------------------
 
   private static List<Object> nullUnion(Object base) {
-    Map<String, Object> nullType = new LinkedHashMap<>();
-    nullType.put("type", "null");
-    List<Object> anyOf = new ArrayList<>();
-    anyOf.add(base);
-    anyOf.add(nullType);
-    return anyOf;
+    return list(base, map("type", "null"));
+  }
+
+  /** A mutable map, in argument order. Unlike {@code Map.of}, values may be null. */
+  private static Map<String, Object> map(Object... keysAndValues) {
+    var out = new LinkedHashMap<String, Object>();
+    for (int i = 0; i < keysAndValues.length; i += 2) out.put((String) keysAndValues[i], keysAndValues[i + 1]);
+    return out;
+  }
+
+  /** A mutable list. Unlike {@code List.of}, items may be null ({@code example: null} is data). */
+  private static List<Object> list(Object... items) {
+    return new ArrayList<>(Arrays.asList(items));
   }
 
   private static Map<String, Object> without(Map<String, Object> map, String... keys) {
-    Map<String, Object> out = new LinkedHashMap<>(map);
-    for (String key : keys) out.remove(key);
+    var out = new LinkedHashMap<>(map);
+    for (var key : keys) out.remove(key);
     return out;
   }
 
   private static List<String> append(List<String> path, String segment) {
-    List<String> out = new ArrayList<>(path.size() + 1);
+    var out = new ArrayList<String>(path.size() + 1);
     out.addAll(path);
     out.add(segment);
     return out;
@@ -437,19 +416,18 @@ public final class OpenApi31Upgrader {
 
   /** RFC 6901. */
   private static String pointer(List<String> path) {
-    StringBuilder out = new StringBuilder();
-    for (String segment : path) out.append('/').append(segment.replace("~", "~0").replace("/", "~1"));
+    var out = new StringBuilder();
+    for (var segment : path) out.append('/').append(segment.replace("~", "~0").replace("/", "~1"));
     return out.toString();
+  }
+
+  /** {@code value} if it is a {@code type}; an absent key and a JSON null are both empty. */
+  private static <T> Optional<T> optional(Object value, Class<T> type) {
+    return type.isInstance(value) ? Optional.of(type.cast(value)) : Optional.empty();
   }
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> asMap(Object value) {
     return (Map<String, Object>) value;
-  }
-
-  private static Set<String> setOf(String... values) {
-    Set<String> set = new LinkedHashSet<>();
-    Collections.addAll(set, values);
-    return Collections.unmodifiableSet(set);
   }
 }

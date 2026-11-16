@@ -96,19 +96,25 @@ components:
         - obj1A
         - objTwoStructural
         - objViaAlias
+        - objTypedWrapper
+        - obj1AMemberProse
+        - objTypedWrapperInline
         - enumPlain
         - enum1B
         - enum1BTyped
         - enum1A
+        - enumTypedWrapper
         - listPlain
         - list1B
         - list1BTyped
         - listInline
         - listOfNullable
+        - listTypedWrapper
         - mapPlain
         - map1B
         - mapInline
         - mapOfNullable
+        - mapTypedWrapper
       properties:
 
         # -- objects ---------------------------------------------------------
@@ -170,6 +176,36 @@ components:
         # Through the nullable alias component.
         objViaAlias:
           $ref: '#/components/schemas/MaybeAddress'
+        # 1A with a `type` on the wrapper (Redocly-style), prose in a member.
+        # Scalar writes `type: [object, 'null']` beside the allOf, and the
+        # $ref member still rejects null.
+        objTypedWrapper:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - description: Address used for invoicing
+        # 1A with the prose in a member. Scalar keeps the member inside the
+        # non-null branch: anyOf [{allOf: [$ref, {description}]}, null].
+        obj1AMemberProse:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - description: Address used for invoicing
+        # A typed wrapper over inline members (Redocly's own example). The
+        # type moves into the non-null branch, where it still applies.
+        objTypedWrapperInline:
+          type: object
+          nullable: true
+          description: A person
+          allOf:
+            - type: object
+              required: [name]
+              properties:
+                name: { type: string }
+            - type: object
+              properties:
+                age: { type: number }
 
         # -- enums -----------------------------------------------------------
         enumPlain:
@@ -186,6 +222,12 @@ components:
               nullable: true
               description: Current account status
         enum1A:
+          nullable: true
+          description: Current account status
+          allOf:
+            - $ref: '#/components/schemas/Status'
+        enumTypedWrapper:
+          type: string
           nullable: true
           description: Current account status
           allOf:
@@ -219,6 +261,12 @@ components:
             allOf:
               - $ref: '#/components/schemas/Address'
               - nullable: true
+        listTypedWrapper:
+          type: array
+          nullable: true
+          description: Previous addresses
+          allOf:
+            - $ref: '#/components/schemas/AddressList'
 
         # -- dictionaries ----------------------------------------------------
         mapPlain:
@@ -240,3 +288,9 @@ components:
             allOf:
               - $ref: '#/components/schemas/Address'
               - nullable: true
+        mapTypedWrapper:
+          type: object
+          nullable: true
+          description: Addresses by label
+          allOf:
+            - $ref: '#/components/schemas/AddressMap'

@@ -53,7 +53,9 @@ namespace OpenApiUpgrade
     /// </code>
     /// <para>
     /// becomes <c>{description: ..., anyOf: [{$ref: ...}, {type: 'null'}]}</c>. Scalar leaves the member's
-    /// <c>nullable</c> behind as a keyword 3.1 does not have, so the field silently stops being nullable.
+    /// <c>nullable</c> behind as a keyword 3.1 does not have, so the field silently stops being nullable. The
+    /// same rule covers <c>nullable</c> on a wrapper that also has a <c>type</c>, and on a wrapper whose prose is
+    /// in a member: every nullable <c>allOf</c> comes out as <c>anyOf: [X, {type: 'null'}]</c>.
     /// </para>
     /// <para>
     /// Depends only on System.Text.Json, in the box from .NET 8 (<c>JsonNode.GetValueKind</c>). The input is not modified; the
@@ -129,83 +131,113 @@ namespace OpenApiUpgrade
             return ApplyChanges(result, path, notes);
         }
 
-        // -- the two-item allOf (not in Scalar) -----------------------------------------------------
+        // -- nullable allOf (not in Scalar) ---------------------------------------------------------
 
         /// <summary>
-        /// Rewrites <c>allOf: [X, {nullable: true, ...annotations}]</c> into the shape Scalar already upgrades,
+        /// Rewrites every 3.0 spelling of a nullable <c>allOf</c> into the shape Scalar already upgrades,
         /// <c>{...annotations, nullable: true, allOf: [X]}</c>, which <see cref="ApplyChanges"/> then turns into
-        /// <c>anyOf: [X, {type: 'null'}]</c>.
+        /// <c>anyOf: [X, {type: 'null'}]</c>. The <c>nullable</c> may be on the wrapper or in a member:
+        /// <code>
+        /// allOf: [X, {nullable: true, description: ...}]           1B: in a member
+        /// {type: object, nullable: true, allOf: [X]}               1A with a type on the wrapper (Redocly)
+        /// {nullable: true, allOf: [X, {description: ...}]}         1A with the prose in a member
+        /// </code>
         /// </summary>
         /// <remarks>
-        /// Only exactly that shape: one structural member, every other member a marker (nothing but
-        /// <c>nullable</c>, a <c>type</c>, annotations and extensions), at least one marker saying
-        /// <c>nullable</c>, and nothing on the wrapper but annotations, extensions and <c>nullable</c>. Two
-        /// structural members are real composition and are left alone. A marker's <c>type</c> is dropped: the
-        /// referenced schema already says what the value is. Annotations on the wrapper win over a member's, as
-        /// they do in the explorer: prose written on the position is about this use. The same goes for
+        /// <para>
+        /// Scalar handles only an untyped wrapper over plain members. With a <c>type</c> on the wrapper its
+        /// typed-nullable rule writes <c>type: [object, 'null']</c> beside the <c>allOf</c>, which still rejects null
+        /// because X does; with <c>nullable</c> in a member it leaves the keyword behind, where 3.1 ignores it.
+        /// </para>
+        /// <para>
+        /// Members split into structural ones and markers (nothing but <c>nullable</c>, a plain <c>type</c>,
+        /// annotations and extensions). Markers fold into the wrapper and their <c>type</c> is dropped: the
+        /// structural member already says what the value is. The wrapper may hold nothing but <c>allOf</c>,
+        /// <c>nullable</c>, a plain <c>type</c>, annotations and extensions. Annotations on the wrapper win over a
+        /// member's, as they do in the explorer: prose written on the position is about this use. The same goes for
         /// <c>nullable</c>.
+        /// </para>
+        /// <para>
+        /// A wrapper <c>type</c> is dropped when the one structural member is a <c>$ref</c>, so the branch is the
+        /// referenced type itself and generators reuse it; otherwise it moves into the non-null branch,
+        /// <c>{type, allOf: [...]}</c>, where it still constrains the members.
+        /// </para>
+        /// <para>
+        /// Left alone: several structural members with the <c>nullable</c> only in a member, which is composition
+        /// and says nothing about which member it qualifies; and an untyped wrapper with no markers, which is
+        /// Scalar's own 1A rule and needs nothing here.
+        /// </para>
         /// </remarks>
         private static JsonObject RewriteNullableAllOf(JsonObject schema, List<string> path, ICollection<UpgradeNote> notes)
         {
             if (IsInsideDataValue(path)) return null;
             if (!(schema["allOf"] is JsonArray allOf)) return null;
+            var type = AsString(schema["type"]);
+            if (schema.ContainsKey("type") && type == null) return null;
             foreach (var entry in schema)
             {
                 var key = entry.Key;
-                if (key != "allOf" && key != "nullable" && !AnnotationKeywords.Contains(key) && !key.StartsWith("x-", StringComparison.Ordinal))
+                if (key != "allOf" && key != "nullable" && key != "type"
+                    && !AnnotationKeywords.Contains(key) && !key.StartsWith("x-", StringComparison.Ordinal))
                     return null;
             }
 
-            JsonObject structural = null;
+            var structural = new List<JsonObject>();
             var markers = new List<JsonObject>();
             foreach (var member in allOf)
             {
                 if (!(member is JsonObject map)) return null;
                 if (IsMarker(map)) markers.Add(map);
-                else if (structural == null) structural = map;
-                else return null;
+                else structural.Add(map);
             }
-            if (structural == null) return null;
+            if (structural.Count == 0) return null;
+            var wrapperNullable = AsBool(schema["nullable"]);
             bool? memberNullable = null;
             foreach (var marker in markers)
             {
                 var declared = AsBool(marker["nullable"]);
                 if (declared != null) memberNullable = declared;
             }
-            if (memberNullable == null) return null;
+            if (wrapperNullable == null && memberNullable == null) return null;
+            if (wrapperNullable == null && structural.Count > 1) return null;
+            if (markers.Count == 0 && type == null) return null;
+            var nullable = wrapperNullable ?? memberNullable.Value;
+            if (markers.Count == 0 && !nullable) return null;
 
             var pointer = Pointer(path);
-            var nullable = memberNullable.Value;
-            var wrapperNullable = AsBool(schema["nullable"]);
-            if (wrapperNullable != null)
+            if (wrapperNullable != null && memberNullable != null && wrapperNullable != memberNullable)
             {
-                nullable = wrapperNullable.Value;
-                if (nullable != memberNullable.Value)
-                {
-                    notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableDisputed,
-                        $"the allOf wrapper says nullable: {Lower(nullable)} and a member says {Lower(memberNullable.Value)}; the wrapper wins"));
-                }
+                notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableDisputed,
+                    $"the allOf wrapper says nullable: {Lower(wrapperNullable.Value)} and a member says {Lower(memberNullable.Value)}; the wrapper wins"));
             }
 
             var output = new JsonObject();
             foreach (var entry in schema)
             {
-                if (entry.Key != "allOf" && entry.Key != "nullable") output[entry.Key] = entry.Value?.DeepClone();
+                if (entry.Key == "allOf" || entry.Key == "nullable" || (nullable && entry.Key == "type")) continue;
+                output[entry.Key] = entry.Value?.DeepClone();
             }
-            var own = new HashSet<string>(output.Select(entry => entry.Key));
+            var own = new HashSet<string>(output.Select(entry => entry.Key)) { "type" };
             foreach (var marker in markers)
             {
                 foreach (var entry in marker)
                 {
-                    if (entry.Key == "nullable" || entry.Key == "type" || own.Contains(entry.Key)) continue;
+                    if (entry.Key == "nullable" || own.Contains(entry.Key)) continue;
                     output[entry.Key] = entry.Value?.DeepClone();
                 }
             }
+
+            var members = new JsonArray();
+            foreach (var member in structural) members.Add(member.DeepClone());
+            if (nullable && type != null && !(structural.Count == 1 && structural[0].ContainsKey("$ref")))
+            {
+                members = new JsonArray(new JsonObject { ["type"] = type, ["allOf"] = members });
+            }
             if (nullable) output["nullable"] = true;
-            output["allOf"] = new JsonArray(structural.DeepClone());
+            output["allOf"] = members;
 
             notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableAllOf, nullable
-                ? "allOf with a nullable member rewritten as anyOf [member, {type: null}]"
+                ? "nullable allOf rewritten as anyOf [member, {type: null}]"
                 : "allOf member with nullable: false folded into the wrapper; not nullable"));
             return output;
         }

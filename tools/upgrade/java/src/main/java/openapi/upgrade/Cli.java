@@ -5,9 +5,10 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,32 +30,36 @@ public final class Cli {
     boolean quiet = false;
     for (int i = 0; i < args.length; i++) {
       switch (args[i]) {
-        case "-o": case "--output": output = args[++i]; break;
-        case "--report": report = args[++i]; break;
-        case "-q": case "--quiet": quiet = true; break;
-        case "-h": case "--help": usage(); return;
-        default:
-          if (input != null) { usage(); System.exit(2); }
+        case "-o", "--output" -> output = args[++i];
+        case "--report" -> report = args[++i];
+        case "-q", "--quiet" -> quiet = true;
+        case "-h", "--help" -> {
+          usage();
+          return;
+        }
+        default -> {
+          if (input != null) exit();
           input = args[i];
+        }
       }
     }
-    if (input == null) { usage(); System.exit(2); }
+    if (input == null) exit();
 
-    ObjectMapper json = new ObjectMapper()
+    var json = new ObjectMapper()
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .enable(SerializationFeature.INDENT_OUTPUT);
     // YAML is a superset of JSON for everything an OpenAPI document contains, so stdin goes through YAML.
-    ObjectMapper reader = input.endsWith(".json")
+    var reader = input.endsWith(".json")
         ? json
         : new ObjectMapper(new YAMLFactory()).enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     Map<String, Object> document;
-    try (InputStream in = input.equals("-") ? System.in : new java.io.FileInputStream(input)) {
+    try (InputStream in = input.equals("-") ? System.in : new FileInputStream(input)) {
       document = reader.readValue(in, new TypeReference<LinkedHashMap<String, Object>>() {});
     }
 
-    List<OpenApi31Upgrader.Note> notes = new ArrayList<>();
-    Map<String, Object> upgraded = OpenApi31Upgrader.upgrade(document, notes);
+    var notes = new ArrayList<OpenApi31Upgrader.Note>();
+    var upgraded = OpenApi31Upgrader.upgrade(document, notes);
     if (upgraded == document && !quiet) {
       System.err.println("not an OpenAPI 3.0.x document (openapi: " + document.get("openapi") + "); written unchanged");
     }
@@ -63,22 +68,25 @@ public final class Cli {
       json.writeValue(System.out, upgraded);
       System.out.println();
     } else {
-      json.writeValue(new File(output), upgraded);
+      json.writeValue(Path.of(output).toFile(), upgraded);
     }
     if (report != null) {
-      List<Map<String, String>> rows = new ArrayList<>();
-      for (OpenApi31Upgrader.Note note : notes) {
+      // Ordered as the C# CLI writes it: path, kind, message.
+      List<Map<String, String>> rows = notes.stream().map(note -> {
         Map<String, String> row = new LinkedHashMap<>();
-        row.put("path", note.path);
-        row.put("kind", note.kind);
-        row.put("message", note.message);
-        rows.add(row);
-      }
-      json.writeValue(new File(report), rows);
+        row.put("path", note.path());
+        row.put("kind", note.kind());
+        row.put("message", note.message());
+        return row;
+      }).toList();
+      json.writeValue(Path.of(report).toFile(), rows);
     }
-    if (!quiet) {
-      for (OpenApi31Upgrader.Note note : notes) System.err.println(note);
-    }
+    if (!quiet) notes.forEach(System.err::println);
+  }
+
+  private static void exit() {
+    usage();
+    System.exit(2);
   }
 
   private static void usage() {

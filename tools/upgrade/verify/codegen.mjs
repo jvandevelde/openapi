@@ -23,7 +23,7 @@ const TYPES = {
 };
 // Real composition, or a reference to an alias component: what the generator
 // names these is its own business, so only nullability is checked.
-const TYPE_UNCHECKED = new Set(['objTwoStructural', 'objViaAlias']);
+const TYPE_UNCHECKED = new Set(['objTwoStructural', 'objViaAlias', 'objTypedWrapperInline']);
 
 const failures = [];
 const rows = [];

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,10 +11,11 @@ using OpenApiUpgrade;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
-// openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->
+// openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->
 //
-// Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and as a JSON
-// array to --report. A document that is not 3.0.x is written back unchanged, with a note on stderr.
+// Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and together with
+// how often each rule fired, to --report as {rules, notes}. A document that is not 3.0.x is written back
+// unchanged, with a note on stderr.
 
 string input = null, output = null, report = null;
 var quiet = false;
@@ -38,7 +40,10 @@ var text = input == "-" ? Console.In.ReadToEnd() : File.ReadAllText(input);
 var document = input.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? JsonNode.Parse(text) : Yaml.ToJson(text);
 
 var notes = new List<UpgradeNote>();
-var upgraded = OpenApi31Upgrader.Upgrade(document, notes);
+// Seeded, so the report lists the rules that never fired too: those are the ones a house format can drop.
+var rules = new Dictionary<string, int>();
+foreach (var rule in UpgradeRule.All) rules[rule] = 0;
+var upgraded = OpenApi31Upgrader.Upgrade(document, notes, rules);
 if (ReferenceEquals(upgraded, document) && !quiet)
 {
     Console.Error.WriteLine($"not an OpenAPI 3.0.x document (openapi: {document?["openapi"]?.ToJsonString() ?? "missing"}); written unchanged");
@@ -53,16 +58,20 @@ if (report != null)
 {
     var rows = new JsonArray();
     foreach (var note in notes) rows.Add(new JsonObject { ["path"] = note.Path, ["kind"] = note.Kind, ["message"] = note.Message });
-    File.WriteAllText(report, rows.ToJsonString(options));
+    var counts = new JsonObject();
+    foreach (var rule in UpgradeRule.All) counts[rule] = rules[rule];
+    File.WriteAllText(report, new JsonObject { ["rules"] = counts, ["notes"] = rows }.ToJsonString(options));
 }
 if (!quiet)
 {
     foreach (var note in notes) Console.Error.WriteLine(note);
+    var fired = UpgradeRule.All.Where(rule => rules[rule] > 0).Select(rule => $"{rule} {rules[rule]}").ToList();
+    Console.Error.WriteLine($"rules fired: {(fired.Count == 0 ? "none" : string.Join(", ", fired))}");
 }
 return 0;
 
 static void Usage() =>
-    Console.Error.WriteLine("usage: openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->");
+    Console.Error.WriteLine("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->");
 
 /// <summary>
 /// YAML to JsonNode, resolving plain scalars by the YAML 1.2 core schema. Aliases are followed; an alias that

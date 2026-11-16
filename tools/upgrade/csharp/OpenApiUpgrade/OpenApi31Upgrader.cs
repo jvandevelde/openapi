@@ -37,6 +37,41 @@ namespace OpenApiUpgrade
     }
 
     /// <summary>
+    /// The rules, by the id each one's firings are counted under. Every rewrite of <see cref="NullableAllOf"/>
+    /// also counts under <see cref="NullableAllOfWrapper"/>, the Scalar rule that finishes it.
+    /// </summary>
+    public static class UpgradeRule
+    {
+        /// <summary>Ours: a nullable <c>allOf</c> in any 3.0 spelling, folded into the shape Scalar's rule finishes.</summary>
+        public const string NullableAllOf = "nullable-allof";
+        /// <summary><c>nullable: true</c> beside a <c>type</c>, to <c>type: [X, 'null']</c>.</summary>
+        public const string NullableType = "nullable-type";
+        /// <summary><c>nullable: true</c> beside a bare <c>$ref</c>, to <c>anyOf: [$ref, null]</c>.</summary>
+        public const string NullableRef = "nullable-ref";
+        /// <summary><c>nullable: true</c> beside an untyped <c>allOf</c>, to <c>anyOf: [..., null]</c>.</summary>
+        public const string NullableAllOfWrapper = "nullable-allof-wrapper";
+        /// <summary>A <c>oneOf</c>/<c>anyOf</c> arm that is nothing but <c>nullable: true</c>, to <c>{type: 'null'}</c>.</summary>
+        public const string NullableUnionArm = "nullable-union-arm";
+        /// <summary>A boolean <c>exclusiveMinimum</c>/<c>exclusiveMaximum</c>, to a number or removed.</summary>
+        public const string ExclusiveBound = "exclusive-bound";
+        /// <summary><c>example</c>, to <c>examples</c>.</summary>
+        public const string Example = "example";
+        /// <summary><c>format: binary</c>, to <c>contentMediaType</c> or nothing.</summary>
+        public const string FormatBinary = "format-binary";
+        /// <summary><c>format: byte</c> or <c>base64</c>, to <c>contentEncoding: base64</c>.</summary>
+        public const string FormatBase64 = "format-base64";
+        /// <summary>A root <c>x-webhooks</c>, to <c>webhooks</c>.</summary>
+        public const string XWebhooks = "x-webhooks";
+
+        /// <summary>Every rule, in the order the report lists them.</summary>
+        public static readonly IReadOnlyList<string> All = new[]
+        {
+            NullableAllOf, NullableType, NullableRef, NullableAllOfWrapper, NullableUnionArm, ExclusiveBound, Example,
+            FormatBinary, FormatBase64, XWebhooks,
+        };
+    }
+
+    /// <summary>
     /// Upgrades an OpenAPI 3.0.x document to 3.1.1.
     /// </summary>
     /// <remarks>
@@ -75,7 +110,11 @@ namespace OpenApiUpgrade
         /// Receives an <see cref="UpgradeNote"/> for each rewrite of the idiom and each <c>nullable</c> that could
         /// not be carried over; may be null.
         /// </param>
-        public static JsonNode Upgrade(JsonNode document, ICollection<UpgradeNote> notes = null)
+        /// <param name="rules">
+        /// Incremented, by <see cref="UpgradeRule"/> id, each time a rule fires; may be null. A rule that never
+        /// fires is not added, so seed it with <see cref="UpgradeRule.All"/> to see zeros.
+        /// </param>
+        public static JsonNode Upgrade(JsonNode document, ICollection<UpgradeNote> notes = null, IDictionary<string, int> rules = null)
         {
             if (!(document is JsonObject root)) return document;
             var version = AsString(root["openapi"]);
@@ -83,14 +122,34 @@ namespace OpenApiUpgrade
 
             var copy = (JsonObject)root.DeepClone();
             copy["openapi"] = TargetVersion;
-            return Traverse(copy, new List<string>(), notes ?? new List<UpgradeNote>());
+            return Traverse(copy, new List<string>(), new Context(notes ?? new List<UpgradeNote>(), rules));
         }
 
         /// <summary>Parses, upgrades and serializes a JSON document.</summary>
-        public static string Upgrade(string json, ICollection<UpgradeNote> notes = null)
+        public static string Upgrade(string json, ICollection<UpgradeNote> notes = null, IDictionary<string, int> rules = null)
         {
-            var upgraded = Upgrade(JsonNode.Parse(json), notes);
+            var upgraded = Upgrade(JsonNode.Parse(json), notes, rules);
             return upgraded?.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        }
+
+        /// <summary>What one upgrade collects as it goes. <c>Rules</c> may be null.</summary>
+        private sealed class Context
+        {
+            public Context(ICollection<UpgradeNote> notes, IDictionary<string, int> rules)
+            {
+                Notes = notes;
+                Rules = rules;
+            }
+
+            public ICollection<UpgradeNote> Notes { get; }
+            public IDictionary<string, int> Rules { get; }
+
+            public void Fired(string rule)
+            {
+                if (Rules == null) return;
+                Rules.TryGetValue(rule, out var count);
+                Rules[rule] = count + 1;
+            }
         }
 
         // -- traversal ------------------------------------------------------------------------------
@@ -100,9 +159,9 @@ namespace OpenApiUpgrade
         /// <see cref="RewriteNullableAllOf"/>, which has to run before the children so that the idiom's member is
         /// gone before anything visits it.
         /// </summary>
-        private static JsonObject Traverse(JsonObject content, List<string> path, ICollection<UpgradeNote> notes)
+        private static JsonObject Traverse(JsonObject content, List<string> path, Context context)
         {
-            var node = RewriteNullableAllOf(content, path, notes) ?? content;
+            var node = RewriteNullableAllOf(content, path, context) ?? content;
 
             var result = new JsonObject();
             foreach (var entry in node)
@@ -115,20 +174,20 @@ namespace OpenApiUpgrade
                         for (var i = 0; i < items.Count; i++)
                         {
                             copy.Add(items[i] is JsonObject item
-                                ? Traverse(item, Append(childPath, i.ToString()), notes)
+                                ? Traverse(item, Append(childPath, i.ToString()), context)
                                 : items[i]?.DeepClone());
                         }
                         result[entry.Key] = copy;
                         break;
                     case JsonObject child:
-                        result[entry.Key] = Traverse(child, childPath, notes);
+                        result[entry.Key] = Traverse(child, childPath, context);
                         break;
                     default:
                         result[entry.Key] = entry.Value?.DeepClone();
                         break;
                 }
             }
-            return ApplyChanges(result, path, notes);
+            return ApplyChanges(result, path, context);
         }
 
         // -- nullable allOf (not in Scalar) ---------------------------------------------------------
@@ -168,7 +227,7 @@ namespace OpenApiUpgrade
         /// Scalar's own 1A rule and needs nothing here.
         /// </para>
         /// </remarks>
-        private static JsonObject RewriteNullableAllOf(JsonObject schema, List<string> path, ICollection<UpgradeNote> notes)
+        private static JsonObject RewriteNullableAllOf(JsonObject schema, List<string> path, Context context)
         {
             if (IsInsideDataValue(path)) return null;
             if (!(schema["allOf"] is JsonArray allOf)) return null;
@@ -207,7 +266,7 @@ namespace OpenApiUpgrade
             var pointer = Pointer(path);
             if (wrapperNullable != null && memberNullable != null && wrapperNullable != memberNullable)
             {
-                notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableDisputed,
+                context.Notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableDisputed,
                     $"the allOf wrapper says nullable: {Lower(wrapperNullable.Value)} and a member says {Lower(memberNullable.Value)}; the wrapper wins"));
             }
 
@@ -235,8 +294,9 @@ namespace OpenApiUpgrade
             }
             if (nullable) output["nullable"] = true;
             output["allOf"] = members;
+            context.Fired(UpgradeRule.NullableAllOf);
 
-            notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableAllOf, nullable
+            context.Notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableAllOf, nullable
                 ? "nullable allOf rewritten as anyOf [member, {type: null}]"
                 : "allOf member with nullable: false folded into the wrapper; not nullable"));
             return output;
@@ -262,7 +322,7 @@ namespace OpenApiUpgrade
 
         // -- Scalar's rules -------------------------------------------------------------------------
 
-        private static JsonObject ApplyChanges(JsonObject schema, List<string> path, ICollection<UpgradeNote> notes)
+        private static JsonObject ApplyChanges(JsonObject schema, List<string> path, Context context)
         {
             // 0. Bail out inside data values (example, default, const, enum). These hold user data, not a schema.
             if (IsInsideDataValue(path)) return schema;
@@ -272,6 +332,7 @@ namespace OpenApiUpgrade
             {
                 schema["type"] = new JsonArray(schema["type"]?.DeepClone(), "null");
                 schema.Remove("nullable");
+                context.Fired(UpgradeRule.NullableType);
             }
             // 1b. Handle nullable `$ref` patterns: `nullable: true` beside a `$ref`, or beside an `allOf` wrapping one.
             else if (AsBool(schema["nullable"]) == true && !schema.ContainsKey("type"))
@@ -281,6 +342,7 @@ namespace OpenApiUpgrade
                 {
                     var output = Without(schema, "nullable", "$ref");
                     output["anyOf"] = NullUnion(new JsonObject { ["$ref"] = reference });
+                    context.Fired(UpgradeRule.NullableRef);
                     return output;
                 }
                 if (schema["allOf"] is JsonArray allOf)
@@ -291,6 +353,7 @@ namespace OpenApiUpgrade
                         ? allOf[0]?.DeepClone()
                         : new JsonObject { ["allOf"] = allOf.DeepClone() };
                     output["anyOf"] = NullUnion(baseSchema);
+                    context.Fired(UpgradeRule.NullableAllOfWrapper);
                     return output;
                 }
                 // A union arm that says nothing but `nullable: true` is how some 3.0 exporters spell "or null".
@@ -298,18 +361,19 @@ namespace OpenApiUpgrade
                 {
                     schema.Remove("nullable");
                     schema["type"] = "null";
+                    context.Fired(UpgradeRule.NullableUnionArm);
                 }
                 else
                 {
                     // Otherwise there is nothing for `nullable` to attach to, so leave the schema untouched.
-                    notes.Add(new UpgradeNote(Pointer(path), UpgradeNote.NullableIgnored,
+                    context.Notes.Add(new UpgradeNote(Pointer(path), UpgradeNote.NullableIgnored,
                         "nullable: true with no type, $ref or allOf beside it; 3.1 ignores it"));
                 }
             }
 
             // 2. Handle exclusiveMinimum and exclusiveMaximum.
-            ExclusiveBound(schema, "exclusiveMinimum", "minimum");
-            ExclusiveBound(schema, "exclusiveMaximum", "maximum");
+            ExclusiveBound(schema, "exclusiveMinimum", "minimum", context);
+            ExclusiveBound(schema, "exclusiveMaximum", "maximum", context);
 
             // 3. Handle examples. Skip inside an examples map, and where `example` is a member name.
             var insideExamplesMap = false;
@@ -328,6 +392,7 @@ namespace OpenApiUpgrade
                     ? (JsonNode)new JsonArray(example)
                     : new JsonObject { ["default"] = new JsonObject { ["value"] = example } };
                 schema.Remove("example");
+                context.Fired(UpgradeRule.Example);
             }
 
             // 4. Handle older formats.
@@ -339,6 +404,7 @@ namespace OpenApiUpgrade
                 if (format == "binary")
                 {
                     // Raw binary is outside JSON Schema's types, including nullable type unions.
+                    context.Fired(UpgradeRule.FormatBinary);
                     var binary = Without(rest, "type");
                     var size = path.Count;
                     var hasMediaType = size >= 3 && path[size - 1] == "schema" && path[size - 3] == "content";
@@ -349,6 +415,7 @@ namespace OpenApiUpgrade
                 }
                 if (format == "base64" || format == "byte")
                 {
+                    context.Fired(UpgradeRule.FormatBase64);
                     rest["contentEncoding"] = "base64";
                     return rest;
                 }
@@ -359,21 +426,24 @@ namespace OpenApiUpgrade
             {
                 schema["webhooks"] = schema["x-webhooks"]?.DeepClone();
                 schema.Remove("x-webhooks");
+                context.Fired(UpgradeRule.XWebhooks);
             }
             return schema;
         }
 
-        private static void ExclusiveBound(JsonObject schema, string exclusive, string bound)
+        private static void ExclusiveBound(JsonObject schema, string exclusive, string bound, Context context)
         {
             var flag = AsBool(schema[exclusive]);
             if (flag == true && schema.ContainsKey(bound))
             {
                 schema[exclusive] = schema[bound]?.DeepClone();
                 schema.Remove(bound);
+                context.Fired(UpgradeRule.ExclusiveBound);
             }
             else if (flag != null)
             {
                 schema.Remove(exclusive);
+                context.Fired(UpgradeRule.ExclusiveBound);
             }
         }
 

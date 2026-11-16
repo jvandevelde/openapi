@@ -15,10 +15,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@code openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->}
+ * {@code openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->}
  *
- * <p>Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and as a JSON
- * array to {@code --report}. A document that is not 3.0.x is written back unchanged, with a note on stderr.
+ * <p>Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and together
+ * with how often each rule fired, to {@code --report} as {@code {rules, notes}}. A document that is not 3.0.x is
+ * written back unchanged, with a note on stderr.
  */
 public final class Cli {
   private Cli() {}
@@ -59,7 +60,10 @@ public final class Cli {
     }
 
     var notes = new ArrayList<OpenApi31Upgrader.Note>();
-    var upgraded = OpenApi31Upgrader.upgrade(document, notes);
+    // Seeded, so the report lists the rules that never fired too: those are the ones a house format can drop.
+    var rules = new LinkedHashMap<String, Integer>();
+    OpenApi31Upgrader.Rule.ALL.forEach(rule -> rules.put(rule, 0));
+    var upgraded = OpenApi31Upgrader.upgrade(document, notes, rules);
     if (upgraded == document && !quiet) {
       System.err.println("not an OpenAPI 3.0.x document (openapi: " + document.get("openapi") + "); written unchanged");
     }
@@ -79,9 +83,23 @@ public final class Cli {
         row.put("message", note.message());
         return row;
       }).toList();
-      json.writeValue(Path.of(report).toFile(), rows);
+      Map<String, Object> written = new LinkedHashMap<>();
+      written.put("rules", rules);
+      written.put("notes", rows);
+      json.writeValue(Path.of(report).toFile(), written);
     }
-    if (!quiet) notes.forEach(System.err::println);
+    if (!quiet) {
+      notes.forEach(System.err::println);
+      System.err.println("rules fired: " + fired(rules));
+    }
+  }
+
+  private static String fired(Map<String, Integer> rules) {
+    var fired = rules.entrySet().stream()
+        .filter(rule -> rule.getValue() > 0)
+        .map(rule -> rule.getKey() + " " + rule.getValue())
+        .toList();
+    return fired.isEmpty() ? "none" : String.join(", ", fired);
   }
 
   private static void exit() {
@@ -90,6 +108,6 @@ public final class Cli {
   }
 
   private static void usage() {
-    System.err.println("usage: openapi-upgrade [-o out.json] [--report notes.json] [--quiet] <input.json|input.yaml|->");
+    System.err.println("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->");
   }
 }

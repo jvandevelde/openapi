@@ -65,6 +65,46 @@ public final class OpenApi31Upgrader {
     }
   }
 
+  /**
+   * The rules, by the id each one's firings are counted under. Every rewrite of {@link #NULLABLE_ALLOF} also
+   * counts under {@link #NULLABLE_ALLOF_WRAPPER}, the Scalar rule that finishes it.
+   */
+  public static final class Rule {
+    /** Ours: a nullable {@code allOf} in any 3.0 spelling, folded into the shape Scalar's rule finishes. */
+    public static final String NULLABLE_ALLOF = "nullable-allof";
+    /** {@code nullable: true} beside a {@code type}, to {@code type: [X, 'null']}. */
+    public static final String NULLABLE_TYPE = "nullable-type";
+    /** {@code nullable: true} beside a bare {@code $ref}, to {@code anyOf: [$ref, null]}. */
+    public static final String NULLABLE_REF = "nullable-ref";
+    /** {@code nullable: true} beside an untyped {@code allOf}, to {@code anyOf: [..., null]}. */
+    public static final String NULLABLE_ALLOF_WRAPPER = "nullable-allof-wrapper";
+    /** A {@code oneOf}/{@code anyOf} arm that is nothing but {@code nullable: true}, to {@code {type: 'null'}}. */
+    public static final String NULLABLE_UNION_ARM = "nullable-union-arm";
+    /** A boolean {@code exclusiveMinimum}/{@code exclusiveMaximum}, to a number or removed. */
+    public static final String EXCLUSIVE_BOUND = "exclusive-bound";
+    /** {@code example}, to {@code examples}. */
+    public static final String EXAMPLE = "example";
+    /** {@code format: binary}, to {@code contentMediaType} or nothing. */
+    public static final String FORMAT_BINARY = "format-binary";
+    /** {@code format: byte} or {@code base64}, to {@code contentEncoding: base64}. */
+    public static final String FORMAT_BASE64 = "format-base64";
+    /** A root {@code x-webhooks}, to {@code webhooks}. */
+    public static final String X_WEBHOOKS = "x-webhooks";
+
+    /** Every rule, in the order the report lists them. */
+    public static final List<String> ALL = List.of(NULLABLE_ALLOF, NULLABLE_TYPE, NULLABLE_REF,
+        NULLABLE_ALLOF_WRAPPER, NULLABLE_UNION_ARM, EXCLUSIVE_BOUND, EXAMPLE, FORMAT_BINARY, FORMAT_BASE64, X_WEBHOOKS);
+
+    private Rule() {}
+  }
+
+  /** What one upgrade collects as it goes. {@code rules} may be null. */
+  private record Context(List<Note> notes, Map<String, Integer> rules) {
+    void fired(String rule) {
+      if (rules != null) rules.merge(rule, 1, Integer::sum);
+    }
+  }
+
   private OpenApi31Upgrader() {}
 
   /** Upgrades {@code document}, discarding notes. */
@@ -79,12 +119,23 @@ public final class OpenApi31Upgrader {
    *     carried over; may be null
    */
   public static Map<String, Object> upgrade(Map<String, Object> document, List<Note> notes) {
+    return upgrade(document, notes, null);
+  }
+
+  /**
+   * Upgrades {@code document}, counting rule firings.
+   *
+   * @param notes as for {@link #upgrade(Map, List)}; may be null
+   * @param rules incremented, by {@link Rule} id, each time a rule fires; may be null. A rule that never fires
+   *     is not added, so seed it with {@link Rule#ALL} to see zeros.
+   */
+  public static Map<String, Object> upgrade(Map<String, Object> document, List<Note> notes, Map<String, Integer> rules) {
     if (document == null) return null;
     if (!(document.get("openapi") instanceof String version) || !version.startsWith("3.0")) return document;
 
     var root = new LinkedHashMap<>(document);
     root.put("openapi", TARGET_VERSION);
-    return traverse(root, List.of(), notes == null ? new ArrayList<>() : notes);
+    return traverse(root, List.of(), new Context(notes == null ? new ArrayList<>() : notes, rules));
   }
 
   // -- traversal ---------------------------------------------------------------------------------
@@ -93,8 +144,8 @@ public final class OpenApi31Upgrader {
    * Scalar's traverse: children first, then the node itself. The one addition is {@link #rewriteNullableAllOf},
    * which has to run before the children so that the idiom's member is gone before anything visits it.
    */
-  private static Map<String, Object> traverse(Map<String, Object> content, List<String> path, List<Note> notes) {
-    var node = rewriteNullableAllOf(content, path, notes).orElse(content);
+  private static Map<String, Object> traverse(Map<String, Object> content, List<String> path, Context context) {
+    var node = rewriteNullableAllOf(content, path, context).orElse(content);
 
     var result = new LinkedHashMap<String, Object>();
     node.forEach((key, value) -> {
@@ -104,15 +155,15 @@ public final class OpenApi31Upgrader {
           var copy = new ArrayList<>(items.size());
           for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
-            copy.add(item instanceof Map<?, ?> ? traverse(asMap(item), append(childPath, Integer.toString(i)), notes) : item);
+            copy.add(item instanceof Map<?, ?> ? traverse(asMap(item), append(childPath, Integer.toString(i)), context) : item);
           }
           yield copy;
         }
-        case Map<?, ?> map -> traverse(asMap(map), childPath, notes);
+        case Map<?, ?> map -> traverse(asMap(map), childPath, context);
         case null, default -> value;
       });
     });
-    return applyChanges(result, path, notes);
+    return applyChanges(result, path, context);
   }
 
   // -- nullable allOf (not in Scalar) ------------------------------------------------------------
@@ -146,7 +197,7 @@ public final class OpenApi31Upgrader {
    * and says nothing about which member it qualifies; and an untyped wrapper with no markers, which is Scalar's
    * own 1A rule and needs nothing here.
    */
-  private static Optional<Map<String, Object>> rewriteNullableAllOf(Map<String, Object> schema, List<String> path, List<Note> notes) {
+  private static Optional<Map<String, Object>> rewriteNullableAllOf(Map<String, Object> schema, List<String> path, Context context) {
     if (isInsideDataValue(path)) return Optional.empty();
     if (!(schema.get("allOf") instanceof List<?> allOf)) return Optional.empty();
     var type = optional(schema.get("type"), String.class);
@@ -179,7 +230,7 @@ public final class OpenApi31Upgrader {
 
     var pointer = pointer(path);
     if (wrapperNullable.isPresent() && memberNullable.isPresent() && !wrapperNullable.equals(memberNullable)) {
-      notes.add(new Note(pointer, Note.NULLABLE_DISPUTED, "the allOf wrapper says nullable: " + wrapperNullable.get()
+      context.notes().add(new Note(pointer, Note.NULLABLE_DISPUTED, "the allOf wrapper says nullable: " + wrapperNullable.get()
           + " and a member says " + memberNullable.get() + "; the wrapper wins"));
     }
 
@@ -200,8 +251,9 @@ public final class OpenApi31Upgrader {
     if (nullable && type.isPresent() && !singleRef) members = list(map("type", type.get(), "allOf", structural));
     if (nullable) out.put("nullable", true);
     out.put("allOf", members);
+    context.fired(Rule.NULLABLE_ALLOF);
 
-    notes.add(new Note(pointer, Note.NULLABLE_ALLOF, nullable
+    context.notes().add(new Note(pointer, Note.NULLABLE_ALLOF, nullable
         ? "nullable allOf rewritten as anyOf [member, {type: null}]"
         : "allOf member with nullable: false folded into the wrapper; not nullable"));
     return Optional.of(out);
@@ -218,7 +270,7 @@ public final class OpenApi31Upgrader {
 
   // -- Scalar's rules ----------------------------------------------------------------------------
 
-  private static Map<String, Object> applyChanges(Map<String, Object> schema, List<String> path, List<Note> notes) {
+  private static Map<String, Object> applyChanges(Map<String, Object> schema, List<String> path, Context context) {
     // 0. Bail out inside data values (example, default, const, enum). These hold user data, not a schema.
     if (isInsideDataValue(path)) return schema;
 
@@ -227,34 +279,38 @@ public final class OpenApi31Upgrader {
     if (nullableTrue && schema.containsKey("type")) {
       schema.put("type", list(schema.get("type"), "null"));
       schema.remove("nullable");
+      context.fired(Rule.NULLABLE_TYPE);
     }
     // 1b. Handle nullable `$ref` patterns: `nullable: true` beside a `$ref`, or beside an `allOf` wrapping one.
     else if (nullableTrue) {
       if (schema.get("$ref") instanceof String ref) {
         var out = without(schema, "nullable", "$ref");
         out.put("anyOf", nullUnion(map("$ref", ref)));
+        context.fired(Rule.NULLABLE_REF);
         return out;
       }
       if (schema.get("allOf") instanceof List<?> allOf) {
         var out = without(schema, "nullable", "allOf");
         // A single-member `allOf` unwraps so the union reads `anyOf: [<member>, {type: 'null'}]`.
         out.put("anyOf", nullUnion(allOf.size() == 1 ? allOf.getFirst() : map("allOf", allOf)));
+        context.fired(Rule.NULLABLE_ALLOF_WRAPPER);
         return out;
       }
       // A union arm that says nothing but `nullable: true` is how some 3.0 exporters spell "or null".
       if (isUnionArm(path) && isNullableOnly(schema)) {
         schema.remove("nullable");
         schema.put("type", "null");
+        context.fired(Rule.NULLABLE_UNION_ARM);
       } else {
         // Otherwise there is nothing for `nullable` to attach to, so leave the schema untouched.
-        notes.add(new Note(pointer(path), Note.NULLABLE_IGNORED,
+        context.notes().add(new Note(pointer(path), Note.NULLABLE_IGNORED,
             "nullable: true with no type, $ref or allOf beside it; 3.1 ignores it"));
       }
     }
 
     // 2. Handle exclusiveMinimum and exclusiveMaximum.
-    exclusiveBound(schema, "exclusiveMinimum", "minimum");
-    exclusiveBound(schema, "exclusiveMaximum", "maximum");
+    exclusiveBound(schema, "exclusiveMinimum", "minimum", context);
+    exclusiveBound(schema, "exclusiveMaximum", "maximum", context);
 
     // 3. Handle examples. Skip inside an examples map, and where `example` is a member name.
     boolean insideExamplesMap = false;
@@ -264,6 +320,7 @@ public final class OpenApi31Upgrader {
     if (schema.containsKey("example") && !insideExamplesMap && !isNamedSchemaMap(path)) {
       var example = schema.remove("example");
       schema.put("examples", isSchemaPath(path) ? list(example) : map("default", map("value", example)));
+      context.fired(Rule.EXAMPLE);
     }
 
     // 4. Handle older formats.
@@ -273,6 +330,7 @@ public final class OpenApi31Upgrader {
       switch (optional(schema.get("format"), String.class).orElse("")) {
         case "binary" -> {
           // Raw binary is outside JSON Schema's types, including nullable type unions.
+          context.fired(Rule.FORMAT_BINARY);
           var binary = without(rest, "type");
           int size = path.size();
           boolean hasMediaType = size >= 3 && path.getLast().equals("schema") && path.get(size - 3).equals("content");
@@ -282,6 +340,7 @@ public final class OpenApi31Upgrader {
           return out;
         }
         case "base64", "byte" -> {
+          context.fired(Rule.FORMAT_BASE64);
           rest.put("contentEncoding", "base64");
           return rest;
         }
@@ -292,15 +351,18 @@ public final class OpenApi31Upgrader {
     // 5. Handle x-webhooks, at the document root only.
     if (schema.containsKey("x-webhooks") && path.isEmpty()) {
       schema.put("webhooks", schema.remove("x-webhooks"));
+      context.fired(Rule.X_WEBHOOKS);
     }
     return schema;
   }
 
-  private static void exclusiveBound(Map<String, Object> schema, String exclusive, String bound) {
+  private static void exclusiveBound(Map<String, Object> schema, String exclusive, String bound, Context context) {
     if (Boolean.TRUE.equals(schema.get(exclusive)) && schema.containsKey(bound)) {
       schema.put(exclusive, schema.remove(bound));
+      context.fired(Rule.EXCLUSIVE_BOUND);
     } else if (schema.get(exclusive) instanceof Boolean) {
       schema.remove(exclusive);
+      context.fired(Rule.EXCLUSIVE_BOUND);
     }
   }
 

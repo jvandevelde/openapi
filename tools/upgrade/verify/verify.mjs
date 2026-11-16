@@ -78,14 +78,25 @@ async function check() {
   fs.mkdirSync(path.join(OUT, 'scalar'), { recursive: true });
 
   let rewrites = 0;
+  const totals = {};
   for (const name of names) {
     const input = readJson(path.join(OUT, 'corpus', `${name}.json`));
     const [java, csharp] = IMPLEMENTATIONS.map((impl) => readJson(path.join(OUT, impl, `${name}.json`)));
-    const [javaNotes, csharpNotes] = IMPLEMENTATIONS.map((impl) => readJson(path.join(OUT, impl, `${name}.notes.json`)));
+    const [javaReport, csharpReport] = IMPLEMENTATIONS.map((impl) => readJson(path.join(OUT, impl, `${name}.report.json`)));
+    const javaNotes = javaReport.notes;
 
     // 1. The two ports agree, byte for byte once parsed, key order included.
     if (JSON.stringify(java) !== JSON.stringify(csharp)) fail(`${name}: java and csharp output differ`);
-    if (JSON.stringify(javaNotes) !== JSON.stringify(csharpNotes)) fail(`${name}: java and csharp notes differ`);
+    if (JSON.stringify(javaReport) !== JSON.stringify(csharpReport)) fail(`${name}: java and csharp reports differ`);
+
+    // The rule counts agree with the notes: every idiom rewrite is one
+    // nullable-allof, and each nullable one is finished by Scalar's 1A rule.
+    const rules = javaReport.rules;
+    const idiomNotes = javaNotes.filter((n) => n.kind === 'nullable-allof');
+    if (rules['nullable-allof'] !== idiomNotes.length) fail(`${name}: nullable-allof counted ${rules['nullable-allof']}, noted ${idiomNotes.length}`);
+    const nullableRewrites = idiomNotes.filter((n) => !n.message.includes('not nullable')).length;
+    if (rules['nullable-allof-wrapper'] < nullableRewrites) fail(`${name}: ${nullableRewrites} nullable rewrites but nullable-allof-wrapper fired ${rules['nullable-allof-wrapper']} times`);
+    for (const [rule, count] of Object.entries(rules)) totals[rule] = (totals[rule] ?? 0) + count;
 
     // 2. Against Scalar, every difference sits at a place the idiom rule
     //    reported rewriting. Anywhere else, the port must say what Scalar says.
@@ -105,6 +116,7 @@ async function check() {
     if (theirs.valid && !ours.valid) fail(`${name}: Scalar's output validates as 3.1 and ours does not: ${JSON.stringify(ours.errors?.slice(0, 2))}`);
   }
   console.log(`checked ${names.length} documents against Scalar; ${rewrites} idiom rewrites`);
+  console.log(`rules fired across the corpus: ${Object.entries(totals).map(([rule, n]) => `${rule} ${n}`).join(', ')}`);
 
   checkExpectations(fail);
 
@@ -122,7 +134,7 @@ function checkExpectations(fail) {
   const name = `tool~${expect.fixture.replace(/\.(ya?ml|json)$/, '')}`;
   const doc = readJson(path.join(OUT, 'java', `${name}.json`));
   const scalar = readJson(path.join(OUT, 'scalar', `${name}.json`));
-  const notes = readJson(path.join(OUT, 'java', `${name}.notes.json`));
+  const notes = readJson(path.join(OUT, 'java', `${name}.report.json`)).notes;
 
   for (const [prop, want] of Object.entries(expect.properties)) {
     const got = doc.components.schemas.Account.properties[prop];

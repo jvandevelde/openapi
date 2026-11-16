@@ -71,7 +71,11 @@ The input is never modified. A document that isn't `3.0.x` comes back as the
 same instance, unchanged, as it does with Scalar. Rename the package or
 namespace freely; nothing depends on it.
 
-`notes` is optional. Each note is a JSON Pointer plus one of three kinds:
+`notes` is optional. To count how often each rule fires, pass a map as a third
+argument (`upgrade(doc, notes, rules)` / `Upgrade(doc, notes, rules)`); the ids
+are in `Rule.ALL` / `UpgradeRule.All`.
+
+Each note is a JSON Pointer plus one of three kinds:
 
 | kind | meaning |
 |---|---|
@@ -81,15 +85,29 @@ namespace freely; nothing depends on it.
 
 ### CLI
 
-Both CLIs take JSON or YAML, write JSON, print notes to stderr, and take
-`--report notes.json`:
+Both CLIs take JSON or YAML and write JSON. They print the notes and a
+`rules fired:` summary to stderr. `--report report.json` writes both:
+
+```json
+{
+  "rules": { "nullable-allof": 21, "nullable-type": 2, "nullable-ref": 0, "nullable-allof-wrapper": 22,
+             "nullable-union-arm": 0, "exclusive-bound": 0, "example": 1, "format-binary": 0,
+             "format-base64": 0, "x-webhooks": 0 },
+  "notes": [ { "path": "/components/schemas/Account/properties/obj1B", "kind": "nullable-allof", "message": "..." } ]
+}
+```
+
+Every rule is listed, including those that never fired. Run it over every
+document your generator produces: a rule that stays at zero is one your house
+format doesn't need. Each `nullable-allof` rewrite is finished by Scalar's 1A
+rule, so it also counts under `nullable-allof-wrapper`.
 
 ```bash
-java -jar java/target/openapi-upgrade.jar -o out.json --report notes.json api.yaml
+java -jar java/target/openapi-upgrade.jar -o out.json --report report.json api.yaml
 ```
 
 ```bash
-dotnet csharp/publish/openapi-upgrade.dll -o out.json --report notes.json api.yaml
+dotnet csharp/publish/openapi-upgrade.dll -o out.json --report report.json api.yaml
 ```
 
 The CLIs carry the I/O dependencies: Jackson for Java, YamlDotNet for C#. The
@@ -183,12 +201,15 @@ things:
    came to 51 documents. Six were skipped: three that aren't 3.0, two recursive
    YAML anchors with no JSON form, and one 3.1 spec. js-yaml converts each
    document to JSON once, so every implementation reads the same bytes.
-3. **Java = C#.** Output and notes must match exactly once parsed, key order
-   included.
+3. **Java = C#.** Output, notes and rule counts must match exactly once parsed,
+   key order included. The `nullable-allof` count must equal its notes.
 4. **Port = Scalar.** Every place our output differs from Scalar's must be at
    a path where we reported a `nullable-allof` rewrite. Every reported rewrite
    must actually differ from Scalar. Anywhere else, the port has to say exactly
    what Scalar says. That came to 30 rewrites across the corpus.
+   **Gap:** three rules never fire anywhere in the corpus: `nullable-ref`,
+   `format-binary` and `x-webhooks`. Their ports were written from Scalar's
+   source, but the parity check has not exercised them.
 5. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
    accepts Scalar's.
 6. **[`verify/expect.json`](verify/expect.json)** gives the fixture's exact

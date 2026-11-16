@@ -44,10 +44,10 @@ rm -rf "$HERE/out/java" "$HERE/out/csharp" "$HERE/out/yaml"
 mkdir -p "$HERE/out/java" "$HERE/out/csharp" "$HERE/out/yaml"
 # One container per implementation; the loop is inside it.
 run_in "$MAVEN" sh -c 'for f in out/corpus/*.json; do n=$(basename "$f" .json);
-  java -jar java/target/openapi-upgrade.jar -q -o "out/java/$n.json" --report "out/java/$n.notes.json" "$f"; done
+  java -jar java/target/openapi-upgrade.jar -q -o "out/java/$n.json" --report "out/java/$n.report.json" "$f"; done
   java -jar java/target/openapi-upgrade.jar -q -o out/yaml/java.json fixtures/nullable-refs.3.0.yaml'
 run_in "$DOTNET" sh -c 'for f in out/corpus/*.json; do n=$(basename "$f" .json);
-  dotnet csharp/publish/openapi-upgrade.dll -q -o "out/csharp/$n.json" --report "out/csharp/$n.notes.json" "$f"; done
+  dotnet csharp/publish/openapi-upgrade.dll -q -o "out/csharp/$n.json" --report "out/csharp/$n.report.json" "$f"; done
   dotnet csharp/publish/openapi-upgrade.dll -q -o out/yaml/csharp.json fixtures/nullable-refs.3.0.yaml'
 
 echo "== check"

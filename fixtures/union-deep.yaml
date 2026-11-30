@@ -1,0 +1,443 @@
+openapi: 3.0.1
+info:
+  title: Deeply nested unions, shared and one-off
+  version: 1.0.0
+  description: >
+    The stress case for choosing a variant per position (ADR 0055). Every
+    shape a union position can take, nested up to eight levels, in one
+    payload, so that "the Fields and Example tabs name every position the same
+    way, and a pick at one moves only that one" is checked everywhere at once
+    rather than on the three shapes the smaller fixtures hold.
+
+
+    **Shared unions**, reached at many positions and depths:
+    `ContactMethod` (undiscriminated, told apart by shape) at
+    `Customer.contact`, `Customer.alternate`, inside a payment variant, inside
+    a shipping variant and inside a delivery variant; `PaymentMethod` at
+    `Order.payment` and `Refund.to`; `LineItem`'s unions through an array of
+    arrays and again eight levels down under `fulfilment`.
+
+
+    **One-off unions**, declared inline and so keyed by their position alone:
+    `Order.priority` at the top, `PaymentBase.risk` inside an `allOf` that a
+    variant composes, `CardPayment.network` inside a variant's own fields,
+    `Refund.reason` with inline (not `$ref`) branches, `Package.label`, and
+    `Courier.carrier` inside a variant of a union inside a variant.
+
+
+    **Shapes that move the position's scope:** a variant composed from an
+    `allOf` with a `$ref` (fields declared by `PaymentBase` belong to
+    `PaymentBase`, not to `CardPayment`); a variant that is itself a union
+    (`WalletPayment`); a union in a map (`Order.metadata`); a recursive union
+    (`Bundle`), which the cycle guard has to stop; and an operation whose
+    request body is an inline union with no component around it.
+
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      tags: [Orders]
+      summary: Place an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /contacts:
+    post:
+      operationId: addContact
+      tags: [Orders]
+      summary: Add a contact — the body is a union with no component around it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/EmailContact'
+                - $ref: '#/components/schemas/PhoneContact'
+      responses:
+        '204':
+          description: Added.
+
+components:
+  schemas:
+
+    Order:
+      type: object
+      required: [id, customer, payment]
+      properties:
+        id: { type: string, format: uuid }
+        customer: { $ref: '#/components/schemas/Customer' }
+        payment: { $ref: '#/components/schemas/PaymentMethod' }
+        # One-off, at the top level.
+        priority:
+          oneOf:
+            - $ref: '#/components/schemas/StandardPriority'
+            - $ref: '#/components/schemas/RushPriority'
+        refunds:
+          type: array
+          items: { $ref: '#/components/schemas/Refund' }
+        # An array of arrays: positions `[][]`.
+        batches:
+          type: array
+          items:
+            type: array
+            items: { $ref: '#/components/schemas/LineItem' }
+        fulfilment: { $ref: '#/components/schemas/Fulfilment' }
+        # A union in a map.
+        metadata:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/MetaValue' }
+        bundle: { $ref: '#/components/schemas/Bundle' }
+
+    Customer:
+      type: object
+      required: [name, contact]
+      properties:
+        name: { type: string }
+        contact: { $ref: '#/components/schemas/ContactMethod' }
+        alternate: { $ref: '#/components/schemas/ContactMethod' }
+
+    ContactMethod:
+      oneOf:
+        - $ref: '#/components/schemas/EmailContact'
+        - $ref: '#/components/schemas/PhoneContact'
+        - $ref: '#/components/schemas/PostalContact'
+
+    EmailContact:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+
+    PhoneContact:
+      type: object
+      required: [phone]
+      properties:
+        phone: { type: string }
+
+    PostalContact:
+      type: object
+      required: [postcode]
+      properties:
+        postcode: { type: string }
+
+    StandardPriority:
+      type: object
+      required: [standard]
+      properties:
+        standard: { type: boolean }
+
+    RushPriority:
+      type: object
+      required: [rushBy]
+      properties:
+        rushBy: { type: string, format: date-time }
+
+    PaymentMethod:
+      oneOf:
+        - $ref: '#/components/schemas/CardPayment'
+        - $ref: '#/components/schemas/BankPayment'
+        - $ref: '#/components/schemas/WalletPayment'
+      discriminator:
+        propertyName: kind
+        mapping:
+          card: '#/components/schemas/CardPayment'
+          bank: '#/components/schemas/BankPayment'
+          wallet: '#/components/schemas/WalletPayment'
+
+    # Composed into two variants. Its fields are its own: a union declared
+    # here is positioned in PaymentBase, whichever variant composed it.
+    PaymentBase:
+      type: object
+      required: [amount, risk]
+      properties:
+        amount: { type: number }
+        risk:
+          oneOf:
+            - $ref: '#/components/schemas/LowRisk'
+            - $ref: '#/components/schemas/HighRisk'
+
+    LowRisk:
+      type: object
+      required: [score]
+      properties:
+        score: { type: integer }
+
+    HighRisk:
+      type: object
+      required: [reviewer]
+      properties:
+        reviewer: { type: string }
+
+    CardPayment:
+      allOf:
+        - $ref: '#/components/schemas/PaymentBase'
+        - type: object
+          required: [kind, cardToken]
+          properties:
+            kind: { type: string, enum: [card] }
+            cardToken: { type: string }
+            network:
+              oneOf:
+                - $ref: '#/components/schemas/VisaNetwork'
+                - $ref: '#/components/schemas/AmexNetwork'
+            billingContact: { $ref: '#/components/schemas/ContactMethod' }
+
+    BankPayment:
+      allOf:
+        - $ref: '#/components/schemas/PaymentBase'
+        - type: object
+          required: [kind, iban]
+          properties:
+            kind: { type: string, enum: [bank] }
+            iban: { type: string }
+
+    # A variant that is itself a union.
+    WalletPayment:
+      oneOf:
+        - $ref: '#/components/schemas/ApplePay'
+        - $ref: '#/components/schemas/GooglePay'
+      discriminator:
+        propertyName: provider
+        mapping:
+          apple: '#/components/schemas/ApplePay'
+          google: '#/components/schemas/GooglePay'
+
+    ApplePay:
+      type: object
+      required: [kind, provider, deviceToken]
+      properties:
+        kind: { type: string, enum: [wallet] }
+        provider: { type: string, enum: [apple] }
+        deviceToken: { type: string }
+
+    GooglePay:
+      type: object
+      required: [kind, provider, accountId]
+      properties:
+        kind: { type: string, enum: [wallet] }
+        provider: { type: string, enum: [google] }
+        accountId: { type: string }
+
+    VisaNetwork:
+      type: object
+      required: [visaId]
+      properties:
+        visaId: { type: string }
+
+    AmexNetwork:
+      type: object
+      required: [amexId]
+      properties:
+        amexId: { type: string }
+
+    Refund:
+      type: object
+      required: [amount, to]
+      properties:
+        amount: { type: number }
+        to: { $ref: '#/components/schemas/PaymentMethod' }
+        # One-off, with branches written in place.
+        reason:
+          oneOf:
+            - type: object
+              title: CustomerRequest
+              required: [note]
+              properties:
+                note: { type: string }
+            - type: object
+              title: Damaged
+              required: [photoUrl]
+              properties:
+                photoUrl: { type: string, format: uri }
+
+    LineItem:
+      type: object
+      required: [sku, product]
+      properties:
+        sku: { type: string }
+        product: { $ref: '#/components/schemas/Product' }
+        discount:
+          oneOf:
+            - $ref: '#/components/schemas/PercentDiscount'
+            - $ref: '#/components/schemas/FixedDiscount'
+
+    PercentDiscount:
+      type: object
+      required: [percent]
+      properties:
+        percent: { type: number }
+
+    FixedDiscount:
+      type: object
+      required: [fixed]
+      properties:
+        fixed: { type: number }
+
+    Product:
+      oneOf:
+        - $ref: '#/components/schemas/PhysicalProduct'
+        - $ref: '#/components/schemas/DigitalProduct'
+      discriminator:
+        propertyName: type
+        mapping:
+          physical: '#/components/schemas/PhysicalProduct'
+          digital: '#/components/schemas/DigitalProduct'
+
+    PhysicalProduct:
+      type: object
+      required: [type, shipping]
+      properties:
+        type: { type: string, enum: [physical] }
+        weight: { type: number }
+        shipping: { $ref: '#/components/schemas/ShippingOption' }
+
+    DigitalProduct:
+      type: object
+      required: [type, delivery]
+      properties:
+        type: { type: string, enum: [digital] }
+        delivery:
+          oneOf:
+            - $ref: '#/components/schemas/DownloadDelivery'
+            - $ref: '#/components/schemas/EmailDelivery'
+
+    DownloadDelivery:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri }
+
+    EmailDelivery:
+      type: object
+      required: [to]
+      properties:
+        to: { $ref: '#/components/schemas/ContactMethod' }
+
+    ShippingOption:
+      oneOf:
+        - $ref: '#/components/schemas/Courier'
+        - $ref: '#/components/schemas/Pickup'
+
+    Courier:
+      type: object
+      required: [service, carrier]
+      properties:
+        service: { type: string }
+        # One-off, inside a variant of a union inside a variant.
+        carrier:
+          oneOf:
+            - $ref: '#/components/schemas/UpsCarrier'
+            - $ref: '#/components/schemas/DhlCarrier'
+
+    Pickup:
+      type: object
+      required: [point]
+      properties:
+        point: { $ref: '#/components/schemas/ContactMethod' }
+
+    UpsCarrier:
+      type: object
+      required: [ups]
+      properties:
+        ups: { type: string }
+
+    DhlCarrier:
+      type: object
+      required: [dhl]
+      properties:
+        dhl: { type: string }
+
+    Fulfilment:
+      type: object
+      properties:
+        shipments:
+          type: array
+          items: { $ref: '#/components/schemas/Shipment' }
+
+    Shipment:
+      type: object
+      required: [recipient, packages]
+      properties:
+        recipient: { $ref: '#/components/schemas/Customer' }
+        packages:
+          type: array
+          items: { $ref: '#/components/schemas/Package' }
+
+    Package:
+      type: object
+      required: [contents]
+      properties:
+        # Order.fulfilment.shipments[].packages[].contents[].product.shipping.carrier
+        contents:
+          type: array
+          items: { $ref: '#/components/schemas/LineItem' }
+        label:
+          oneOf:
+            - $ref: '#/components/schemas/PrintedLabel'
+            - $ref: '#/components/schemas/DigitalLabel'
+
+    PrintedLabel:
+      type: object
+      required: [printer]
+      properties:
+        printer: { type: string }
+
+    DigitalLabel:
+      type: object
+      required: [qr]
+      properties:
+        qr: { type: string }
+
+    MetaValue:
+      oneOf:
+        - $ref: '#/components/schemas/MetaText'
+        - $ref: '#/components/schemas/MetaFlag'
+
+    MetaText:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+
+    MetaFlag:
+      type: object
+      required: [flag]
+      properties:
+        flag: { type: boolean }
+
+    # Recursive: a group of bundles. The cycle guard stops it; the position
+    # must not keep minting keys as it goes.
+    Bundle:
+      oneOf:
+        - $ref: '#/components/schemas/BundleItem'
+        - $ref: '#/components/schemas/BundleGroup'
+      discriminator:
+        propertyName: kind
+        mapping:
+          item: '#/components/schemas/BundleItem'
+          group: '#/components/schemas/BundleGroup'
+
+    BundleItem:
+      type: object
+      required: [kind, item]
+      properties:
+        kind: { type: string, enum: [item] }
+        item: { $ref: '#/components/schemas/LineItem' }
+
+    BundleGroup:
+      type: object
+      required: [kind, children]
+      properties:
+        kind: { type: string, enum: [group] }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/Bundle' }

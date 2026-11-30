@@ -1,0 +1,36 @@
+openapi: 3.0.1
+info: { title: Long cycle fixture, version: "1.0.0" }
+servers: [{ url: https://api.example.com/v1, description: Production }]
+paths:
+  /a:
+    get:
+      operationId: getA
+      tags: [Cycles]
+      summary: Retrieve an A
+      responses:
+        "200":
+          description: An A.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/A' }
+components:
+  schemas:
+    A:
+      type: object
+      description: A -> B -> C -> A. Three hops; the loop path must record all of them.
+      required: [id]
+      properties:
+        id: { type: string }
+        b:  { $ref: '#/components/schemas/B' }
+    B:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        c:  { $ref: '#/components/schemas/C' }
+    C:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        a:  { $ref: '#/components/schemas/A' }

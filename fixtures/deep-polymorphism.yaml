@@ -1,0 +1,696 @@
+openapi: 3.0.1
+info:
+  title: Deep polymorphism
+  version: 1.0.0
+  description: >
+    A request and a response eight levels deep, with at least one union at
+    almost every level. Every other union fixture puts its polymorphism at one
+    or two depths; real shipping, payments and claims APIs put it everywhere,
+    and that is where the schema and operation pages start to feel chaotic —
+    a union block inside a variant inside a union block, many times over.
+
+    Mixes discriminated and undiscriminated unions, arrays of unions, a union
+    whose branch recurses back into the union (Bundle.components), and two
+    union types reused at several depths (Party, Location) so the reuse marker
+    and "applies at N places" have something to count.
+
+    Shape of the request, one union per arrow:
+    ShipmentRequest → origin: Location → payer: Payer → parcels[]: Parcel →
+    packaging: Packaging → contents[]: Item → product: Product →
+    hazard: Hazard → battery: Battery → certification: Certification →
+    issuer: Party → address: Location.
+
+    EXPECTED: at depth 2, no row two or more fields deep is open, however many
+    union blocks sit between it and the root. A closed union row lists its
+    variants. A variant whose "sent as" line names the discriminator has no
+    row for it. Location and Party are drawn in full once per tree, and every
+    later occurrence is one line with "Show here". Asserted in
+    fixtures/drive.mjs (drivedeeppoly).
+paths:
+  /shipments:
+    post:
+      operationId: createShipment
+      tags: [Shipments]
+      summary: Book a shipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShipmentRequest' }
+      responses:
+        '201':
+          description: Booked, held or partly accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentConfirmation' }
+        '422':
+          description: The shipment cannot be booked as described.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingProblem' }
+  /shipments/{shipmentId}:
+    get:
+      operationId: getShipment
+      tags: [Shipments]
+      summary: Fetch a shipment and its tracking
+      parameters:
+        - name: shipmentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The shipment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentConfirmation' }
+
+components:
+  schemas:
+
+    # ── Level 0 ─────────────────────────────────────────────────────────────
+
+    ShipmentRequest:
+      type: object
+      required: [origin, destination, payer, parcels]
+      properties:
+        reference:
+          type: string
+          description: Your own reference, echoed on every label.
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        payer:
+          $ref: '#/components/schemas/Payer'
+        parcels:
+          type: array
+          items: { $ref: '#/components/schemas/Parcel' }
+        service:
+          $ref: '#/components/schemas/Service'
+
+    # ── Level 1: where, who pays, how fast ──────────────────────────────────
+
+    Location:
+      description: Reused at four depths — origin, destination, a party's address and a hold's pickup point.
+      oneOf:
+        - $ref: '#/components/schemas/Warehouse'
+        - $ref: '#/components/schemas/Store'
+        - $ref: '#/components/schemas/ThirdPartyHub'
+        - $ref: '#/components/schemas/StreetAddress'
+      discriminator:
+        propertyName: locationType
+        mapping:
+          warehouse: '#/components/schemas/Warehouse'
+          store: '#/components/schemas/Store'
+          hub: '#/components/schemas/ThirdPartyHub'
+          street: '#/components/schemas/StreetAddress'
+
+    Warehouse:
+      type: object
+      required: [locationType, warehouseId]
+      properties:
+        locationType: { type: string, enum: [warehouse] }
+        warehouseId: { type: string }
+        dock: { type: string }
+
+    Store:
+      type: object
+      required: [locationType, storeId]
+      properties:
+        locationType: { type: string, enum: [store] }
+        storeId: { type: string }
+        openingHours: { type: string }
+
+    ThirdPartyHub:
+      type: object
+      required: [locationType, operator, hubCode]
+      properties:
+        locationType: { type: string, enum: [hub] }
+        hubCode: { type: string }
+        operator:
+          $ref: '#/components/schemas/Party'
+
+    StreetAddress:
+      type: object
+      required: [locationType, lines, country]
+      properties:
+        locationType: { type: string, enum: [street] }
+        lines:
+          type: array
+          items: { type: string }
+        postcode: { type: string }
+        country: { type: string, minLength: 2, maxLength: 2 }
+
+    Payer:
+      description: Undiscriminated — told apart by which field is present.
+      oneOf:
+        - $ref: '#/components/schemas/AccountPayer'
+        - $ref: '#/components/schemas/CardPayer'
+        - $ref: '#/components/schemas/ThirdPartyPayer'
+
+    AccountPayer:
+      type: object
+      required: [accountNumber]
+      properties:
+        accountNumber: { type: string }
+        costCentre: { type: string }
+
+    CardPayer:
+      type: object
+      required: [cardToken]
+      properties:
+        cardToken: { type: string }
+        billingAddress:
+          $ref: '#/components/schemas/Location'
+
+    ThirdPartyPayer:
+      type: object
+      required: [party, authorisation]
+      properties:
+        party:
+          $ref: '#/components/schemas/Party'
+        authorisation: { type: string }
+
+    Service:
+      oneOf:
+        - $ref: '#/components/schemas/StandardService'
+        - $ref: '#/components/schemas/TimedService'
+      discriminator:
+        propertyName: speed
+        mapping:
+          standard: '#/components/schemas/StandardService'
+          timed: '#/components/schemas/TimedService'
+
+    StandardService:
+      type: object
+      required: [speed]
+      properties:
+        speed: { type: string, enum: [standard] }
+
+    TimedService:
+      type: object
+      required: [speed, deliverBy]
+      properties:
+        speed: { type: string, enum: [timed] }
+        deliverBy: { type: string, format: date-time }
+        signature: { type: boolean }
+
+    # ── Level 2: the parcel ─────────────────────────────────────────────────
+
+    Parcel:
+      type: object
+      required: [packaging, contents]
+      properties:
+        packaging:
+          $ref: '#/components/schemas/Packaging'
+        contents:
+          type: array
+          items: { $ref: '#/components/schemas/Item' }
+        insurance:
+          $ref: '#/components/schemas/Insurance'
+
+    Packaging:
+      oneOf:
+        - $ref: '#/components/schemas/Box'
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/Pallet'
+      discriminator:
+        propertyName: form
+        mapping:
+          box: '#/components/schemas/Box'
+          envelope: '#/components/schemas/Envelope'
+          pallet: '#/components/schemas/Pallet'
+
+    Box:
+      type: object
+      required: [form, dimensions, weightGrams]
+      properties:
+        form: { type: string, enum: [box] }
+        dimensions:
+          $ref: '#/components/schemas/Dimensions'
+        weightGrams: { type: integer }
+
+    Envelope:
+      type: object
+      required: [form, size]
+      properties:
+        form: { type: string, enum: [envelope] }
+        size: { type: string, enum: [C4, C5, DL] }
+
+    Pallet:
+      type: object
+      required: [form, dimensions, stackable]
+      properties:
+        form: { type: string, enum: [pallet] }
+        dimensions:
+          $ref: '#/components/schemas/Dimensions'
+        stackable: { type: boolean }
+
+    Dimensions:
+      oneOf:
+        - $ref: '#/components/schemas/MetricDimensions'
+        - $ref: '#/components/schemas/ImperialDimensions'
+      discriminator:
+        propertyName: system
+        mapping:
+          metric: '#/components/schemas/MetricDimensions'
+          imperial: '#/components/schemas/ImperialDimensions'
+
+    MetricDimensions:
+      type: object
+      required: [system, lengthCm, widthCm, heightCm]
+      properties:
+        system: { type: string, enum: [metric] }
+        lengthCm: { type: number }
+        widthCm: { type: number }
+        heightCm: { type: number }
+
+    ImperialDimensions:
+      type: object
+      required: [system, lengthIn, widthIn, heightIn]
+      properties:
+        system: { type: string, enum: [imperial] }
+        lengthIn: { type: number }
+        widthIn: { type: number }
+        heightIn: { type: number }
+
+    Insurance:
+      oneOf:
+        - $ref: '#/components/schemas/BasicCover'
+        - $ref: '#/components/schemas/DeclaredValueCover'
+
+    BasicCover:
+      type: object
+      required: [level]
+      properties:
+        level: { type: string, enum: [basic] }
+
+    DeclaredValueCover:
+      type: object
+      required: [declaredValue, currency]
+      properties:
+        declaredValue: { type: number }
+        currency: { type: string }
+
+    # ── Level 3: what is inside ─────────────────────────────────────────────
+
+    Item:
+      type: object
+      required: [product, quantity]
+      properties:
+        quantity: { type: integer, minimum: 1 }
+        product:
+          $ref: '#/components/schemas/Product'
+        customs:
+          $ref: '#/components/schemas/CustomsInfo'
+
+    Product:
+      oneOf:
+        - $ref: '#/components/schemas/PhysicalProduct'
+        - $ref: '#/components/schemas/DigitalProduct'
+        - $ref: '#/components/schemas/Bundle'
+      discriminator:
+        propertyName: productType
+        mapping:
+          physical: '#/components/schemas/PhysicalProduct'
+          digital: '#/components/schemas/DigitalProduct'
+          bundle: '#/components/schemas/Bundle'
+
+    PhysicalProduct:
+      type: object
+      required: [productType, sku, hazard]
+      properties:
+        productType: { type: string, enum: [physical] }
+        sku: { type: string }
+        hazard:
+          $ref: '#/components/schemas/Hazard'
+
+    DigitalProduct:
+      type: object
+      required: [productType, sku, delivery]
+      properties:
+        productType: { type: string, enum: [digital] }
+        sku: { type: string }
+        delivery:
+          oneOf:
+            - type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+            - type: object
+              required: [downloadUrl]
+              properties:
+                downloadUrl: { type: string, format: uri }
+
+    Bundle:
+      description: Recursion through a union — a bundle holds products, which may be bundles.
+      type: object
+      required: [productType, components]
+      properties:
+        productType: { type: string, enum: [bundle] }
+        components:
+          type: array
+          items: { $ref: '#/components/schemas/Product' }
+
+    CustomsInfo:
+      type: object
+      required: [classification, originCountry]
+      properties:
+        originCountry: { type: string }
+        classification:
+          $ref: '#/components/schemas/Classification'
+        declarant:
+          $ref: '#/components/schemas/Party'
+
+    Classification:
+      oneOf:
+        - type: object
+          required: [hsCode]
+          properties:
+            hsCode: { type: string, pattern: '^[0-9]{6,10}$' }
+        - type: object
+          required: [plainDescription]
+          properties:
+            plainDescription: { type: string }
+
+    # ── Level 4–6: hazards, batteries, certificates ─────────────────────────
+
+    Hazard:
+      oneOf:
+        - $ref: '#/components/schemas/NonHazardous'
+        - $ref: '#/components/schemas/LithiumHazard'
+        - $ref: '#/components/schemas/FlammableHazard'
+      discriminator:
+        propertyName: hazardClass
+        mapping:
+          none: '#/components/schemas/NonHazardous'
+          lithium: '#/components/schemas/LithiumHazard'
+          flammable: '#/components/schemas/FlammableHazard'
+
+    NonHazardous:
+      type: object
+      required: [hazardClass]
+      properties:
+        hazardClass: { type: string, enum: [none] }
+
+    LithiumHazard:
+      type: object
+      required: [hazardClass, battery]
+      properties:
+        hazardClass: { type: string, enum: [lithium] }
+        battery:
+          $ref: '#/components/schemas/Battery'
+
+    FlammableHazard:
+      type: object
+      required: [hazardClass, unNumber, flashPointC]
+      properties:
+        hazardClass: { type: string, enum: [flammable] }
+        unNumber: { type: string }
+        flashPointC: { type: number }
+        certification:
+          $ref: '#/components/schemas/Certification'
+
+    Battery:
+      oneOf:
+        - $ref: '#/components/schemas/ContainedBattery'
+        - $ref: '#/components/schemas/PackedBattery'
+        - $ref: '#/components/schemas/StandaloneBattery'
+      discriminator:
+        propertyName: packing
+        mapping:
+          contained: '#/components/schemas/ContainedBattery'
+          packed: '#/components/schemas/PackedBattery'
+          standalone: '#/components/schemas/StandaloneBattery'
+
+    ContainedBattery:
+      type: object
+      required: [packing, wattHours]
+      properties:
+        packing: { type: string, enum: [contained] }
+        wattHours: { type: number }
+
+    PackedBattery:
+      type: object
+      required: [packing, wattHours, certification]
+      properties:
+        packing: { type: string, enum: [packed] }
+        wattHours: { type: number }
+        certification:
+          $ref: '#/components/schemas/Certification'
+
+    StandaloneBattery:
+      type: object
+      required: [packing, wattHours, cellCount, certification]
+      properties:
+        packing: { type: string, enum: [standalone] }
+        wattHours: { type: number }
+        cellCount: { type: integer }
+        certification:
+          $ref: '#/components/schemas/Certification'
+
+    Certification:
+      description: Undiscriminated. Reused under two hazard classes.
+      oneOf:
+        - $ref: '#/components/schemas/TestSummary'
+        - $ref: '#/components/schemas/Exemption'
+
+    TestSummary:
+      type: object
+      required: [testReport, issuer]
+      properties:
+        testReport: { type: string }
+        issuer:
+          $ref: '#/components/schemas/Party'
+
+    Exemption:
+      type: object
+      required: [exemptionCode]
+      properties:
+        exemptionCode: { type: string }
+        grantedBy:
+          $ref: '#/components/schemas/Party'
+
+    # ── Level 7: parties, reused everywhere ─────────────────────────────────
+
+    Party:
+      description: Reused at five depths. Its address is a Location, which can be a hub, which has an operator, which is a Party.
+      oneOf:
+        - $ref: '#/components/schemas/Organisation'
+        - $ref: '#/components/schemas/Individual'
+      discriminator:
+        propertyName: partyType
+        mapping:
+          organisation: '#/components/schemas/Organisation'
+          individual: '#/components/schemas/Individual'
+
+    Organisation:
+      type: object
+      required: [partyType, legalName]
+      properties:
+        partyType: { type: string, enum: [organisation] }
+        legalName: { type: string }
+        taxId: { type: string }
+        address:
+          $ref: '#/components/schemas/Location'
+        contact:
+          $ref: '#/components/schemas/Contact'
+
+    Individual:
+      type: object
+      required: [partyType, name]
+      properties:
+        partyType: { type: string, enum: [individual] }
+        name: { type: string }
+        address:
+          $ref: '#/components/schemas/Location'
+        contact:
+          $ref: '#/components/schemas/Contact'
+
+    Contact:
+      description: Undiscriminated, the leaf of the deepest chain.
+      oneOf:
+        - type: object
+          required: [email]
+          properties:
+            email: { type: string, format: email }
+        - type: object
+          required: [phone]
+          properties:
+            phone: { type: string }
+
+    # ── Response ────────────────────────────────────────────────────────────
+
+    ShipmentConfirmation:
+      type: object
+      required: [shipmentId, state, parcels]
+      properties:
+        shipmentId: { type: string }
+        state:
+          $ref: '#/components/schemas/ShipmentState'
+        parcels:
+          type: array
+          items: { $ref: '#/components/schemas/ParcelResult' }
+        tracking:
+          type: array
+          items: { $ref: '#/components/schemas/TrackingEvent' }
+
+    ShipmentState:
+      oneOf:
+        - $ref: '#/components/schemas/Accepted'
+        - $ref: '#/components/schemas/Held'
+        - $ref: '#/components/schemas/PartlyAccepted'
+      discriminator:
+        propertyName: state
+        mapping:
+          accepted: '#/components/schemas/Accepted'
+          held: '#/components/schemas/Held'
+          partial: '#/components/schemas/PartlyAccepted'
+
+    Accepted:
+      type: object
+      required: [state, collection]
+      properties:
+        state: { type: string, enum: [accepted] }
+        collection:
+          $ref: '#/components/schemas/Location'
+
+    Held:
+      type: object
+      required: [state, reason]
+      properties:
+        state: { type: string, enum: [held] }
+        reason:
+          $ref: '#/components/schemas/HoldReason'
+
+    PartlyAccepted:
+      type: object
+      required: [state, rejected]
+      properties:
+        state: { type: string, enum: [partial] }
+        rejected:
+          type: array
+          items: { $ref: '#/components/schemas/BookingProblem' }
+
+    HoldReason:
+      oneOf:
+        - $ref: '#/components/schemas/CustomsHold'
+        - $ref: '#/components/schemas/HazardHold'
+        - $ref: '#/components/schemas/PaymentHold'
+      discriminator:
+        propertyName: holdType
+        mapping:
+          customs: '#/components/schemas/CustomsHold'
+          hazard: '#/components/schemas/HazardHold'
+          payment: '#/components/schemas/PaymentHold'
+
+    CustomsHold:
+      type: object
+      required: [holdType, customs]
+      properties:
+        holdType: { type: string, enum: [customs] }
+        customs:
+          $ref: '#/components/schemas/CustomsInfo'
+
+    HazardHold:
+      type: object
+      required: [holdType, hazard]
+      properties:
+        holdType: { type: string, enum: [hazard] }
+        hazard:
+          $ref: '#/components/schemas/Hazard'
+
+    PaymentHold:
+      type: object
+      required: [holdType, payer]
+      properties:
+        holdType: { type: string, enum: [payment] }
+        payer:
+          $ref: '#/components/schemas/Payer'
+
+    ParcelResult:
+      type: object
+      required: [parcelId, label, parcel]
+      properties:
+        parcelId: { type: string }
+        parcel:
+          $ref: '#/components/schemas/Parcel'
+        label:
+          $ref: '#/components/schemas/ShippingLabel'
+
+    ShippingLabel:
+      oneOf:
+        - $ref: '#/components/schemas/PdfLabel'
+        - $ref: '#/components/schemas/ZplLabel'
+      discriminator:
+        propertyName: format
+        mapping:
+          pdf: '#/components/schemas/PdfLabel'
+          zpl: '#/components/schemas/ZplLabel'
+
+    PdfLabel:
+      type: object
+      required: [format, url]
+      properties:
+        format: { type: string, enum: [pdf] }
+        url: { type: string, format: uri }
+
+    ZplLabel:
+      type: object
+      required: [format, data]
+      properties:
+        format: { type: string, enum: [zpl] }
+        data: { type: string, format: byte }
+
+    TrackingEvent:
+      oneOf:
+        - $ref: '#/components/schemas/ScanEvent'
+        - $ref: '#/components/schemas/ExceptionEvent'
+        - $ref: '#/components/schemas/DeliveredEvent'
+      discriminator:
+        propertyName: event
+        mapping:
+          scan: '#/components/schemas/ScanEvent'
+          exception: '#/components/schemas/ExceptionEvent'
+          delivered: '#/components/schemas/DeliveredEvent'
+
+    ScanEvent:
+      type: object
+      required: [event, at, where]
+      properties:
+        event: { type: string, enum: [scan] }
+        at: { type: string, format: date-time }
+        where:
+          $ref: '#/components/schemas/Location'
+
+    ExceptionEvent:
+      type: object
+      required: [event, at, hold]
+      properties:
+        event: { type: string, enum: [exception] }
+        at: { type: string, format: date-time }
+        hold:
+          $ref: '#/components/schemas/HoldReason'
+
+    DeliveredEvent:
+      type: object
+      required: [event, at, receivedBy]
+      properties:
+        event: { type: string, enum: [delivered] }
+        at: { type: string, format: date-time }
+        receivedBy:
+          $ref: '#/components/schemas/Party'
+
+    BookingProblem:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        at:
+          description: Where in the request the problem is.
+          oneOf:
+            - $ref: '#/components/schemas/Parcel'
+            - $ref: '#/components/schemas/Item'
+            - $ref: '#/components/schemas/Party'

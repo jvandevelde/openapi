@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The library: OpenApi31Upgrader.cs and nothing else. Built for both LTS runtimes to prove the file
+       compiles against each; copying the file into a project is the intended use. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <LangVersion>12</LangVersion>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>OpenApiUpgrade</RootNamespace>
+  </PropertyGroup>
+
+</Project>

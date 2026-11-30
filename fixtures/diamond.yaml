@@ -1,0 +1,45 @@
+openapi: 3.0.1
+info: { title: Diamond fixture, version: "1.0.0" }
+servers: [{ url: https://api.example.com/v1, description: Production }]
+paths:
+  /roots:
+    get:
+      operationId: listRoots
+      tags: [Roots]
+      summary: List roots
+      responses:
+        "200":
+          description: Roots.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Root' }
+components:
+  schemas:
+    Root:
+      type: object
+      description: Reaches Shared by two distinct paths. It must intern exactly once.
+      required: [left, right]
+      properties:
+        left:  { $ref: '#/components/schemas/Left' }
+        right: { $ref: '#/components/schemas/Right' }
+    Left:
+      type: object
+      required: [shared]
+      properties:
+        shared: { $ref: '#/components/schemas/Shared' }
+        note:   { type: string }
+    Right:
+      type: object
+      required: [shared]
+      properties:
+        shared: { $ref: '#/components/schemas/Shared' }
+        count:  { type: integer }
+    Shared:
+      type: object
+      description: One node, two arrival paths, one chunk.
+      required: [id]
+      properties:
+        id:    { type: string, format: uuid }
+        label: { type: string }

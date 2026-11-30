@@ -1,0 +1,48 @@
+openapi: 3.0.1
+info: { title: Deep nesting regression fixture, version: "1.0.0" }
+# Regression fixture for a real bug: a client-side expand fetches exactly one
+# chunk, which inlines exactly one level of children (spec.md §6.2). §10.1
+# has one stub click render `clientExpandDepth` further levels — more than
+# one whenever that budget exceeds 1 — so rendering two levels deep from a
+# single stub needs a SECOND, cascading chunk fetch for the node one level
+# in. Reusing the first fetch's children map for both levels silently
+# rendered the second level's own properties as "unresolved" even though
+# they are real fields — caught only by actually clicking through a
+# structure deep enough to need it; none of contract-kit's shipped fixtures
+# happen to be deep enough at the default depth budgets to exercise this.
+#
+# A -> B -> C -> D -> E -> f (six schemas, five hops) is deep enough that at
+# any sane prerenderDepth, at least one stub sits with two or more further
+# real levels beneath it.
+paths:
+  /x:
+    get:
+      operationId: getX
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/A' }
+components:
+  schemas:
+    A:
+      type: object
+      properties:
+        b: { $ref: '#/components/schemas/B' }
+    B:
+      type: object
+      properties:
+        c: { $ref: '#/components/schemas/C' }
+    C:
+      type: object
+      properties:
+        d: { $ref: '#/components/schemas/D' }
+    D:
+      type: object
+      properties:
+        e: { $ref: '#/components/schemas/E' }
+    E:
+      type: object
+      properties:
+        f: { type: string }

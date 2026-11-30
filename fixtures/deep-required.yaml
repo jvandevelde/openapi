@@ -1,0 +1,58 @@
+openapi: 3.0.1
+info:
+  title: A required field below the old depth cap
+  version: "1.0.0"
+  description: >
+    `hasRequiredBelow` drives the "required only" filter's retain rule: an
+    optional parent holding a required child must stay, or the child becomes
+    unreachable (§10.4). It used to stop at `tree.requiredBelowDepth: 8` and
+    return false — so a required field at depth 9 made its whole ancestor chain
+    vanish from the filtered view, taking the field with it. Silently: the tree
+    still rendered, just missing subtrees.
+
+    Every level here is OPTIONAL except the leaf. That is what makes it a test:
+    a fixture with `required` at every level (as `deep-example.yaml` has) returns
+    true at the first level and never exercises depth at all.
+
+    Twelve levels, so it clears the old cap of 8 with room. `guards.test.mjs`
+    built this shape inline before this file existed; reading it off disk is
+    better, because a change to this file breaks the test that depends on it.
+
+    EXPECTED: with "required only" on, every L* level is retained and MARKED
+    retained-for-path rather than shown as required, and `deepLeaf` is visible.
+    If the chain disappears, the cap is back.
+paths:
+  /roots:
+    get:
+      operationId: getRoot
+      tags: [Depth]
+      summary: Fetch the root of the optional chain
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/L0' }
+
+components:
+  schemas:
+    L0:  { type: object, properties: { next: { $ref: '#/components/schemas/L1' } } }
+    L1:  { type: object, properties: { next: { $ref: '#/components/schemas/L2' } } }
+    L2:  { type: object, properties: { next: { $ref: '#/components/schemas/L3' } } }
+    L3:  { type: object, properties: { next: { $ref: '#/components/schemas/L4' } } }
+    L4:  { type: object, properties: { next: { $ref: '#/components/schemas/L5' } } }
+    L5:  { type: object, properties: { next: { $ref: '#/components/schemas/L6' } } }
+    L6:  { type: object, properties: { next: { $ref: '#/components/schemas/L7' } } }
+    L7:  { type: object, properties: { next: { $ref: '#/components/schemas/L8' } } }
+    L8:  { type: object, properties: { next: { $ref: '#/components/schemas/L9' } } }
+    L9:  { type: object, properties: { next: { $ref: '#/components/schemas/L10' } } }
+    L10: { type: object, properties: { next: { $ref: '#/components/schemas/L11' } } }
+    L11: { type: object, properties: { next: { $ref: '#/components/schemas/Leaf' } } }
+
+    Leaf:
+      type: object
+      description: >
+        EXPECTED: the only `required` in the whole document, twelve levels down.
+      required: [deepLeaf]
+      properties:
+        deepLeaf: { type: string }

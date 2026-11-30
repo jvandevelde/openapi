@@ -1,0 +1,49 @@
+openapi: 3.0.1
+info: { title: Composition fixture, version: "1.0.0" }
+servers: [{ url: https://api.example.com/v1, description: Production }]
+paths:
+  /animals:
+    post:
+      operationId: createAnimal
+      tags: [Animals]
+      summary: Create an animal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Dog' }
+      responses:
+        "201": { description: Created. }
+components:
+  schemas:
+    # allOf must MERGE at build time and vanish from the IR entirely.
+    # Properties union, required unions, tighter scalar constraint wins.
+    Identified:
+      type: object
+      required: [id]
+      properties:
+        id:   { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+    Timestamped:
+      type: object
+      required: [createdAt]
+      properties:
+        createdAt: { type: string, format: date-time }
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Identified'
+        - $ref: '#/components/schemas/Timestamped'
+        - type: object
+          required: [breed]
+          properties:
+            # maxLength 60 is tighter than Identified's 100 — 60 must win
+            name:  { type: string, maxLength: 60 }
+            breed: { type: string }
+            good:  { type: boolean, default: true }
+    # `not` is recorded as an annotation; no complement is computed
+    NotEmpty:
+      type: object
+      properties:
+        value:
+          type: string
+          not: { enum: [""] }

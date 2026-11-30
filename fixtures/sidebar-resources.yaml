@@ -1,0 +1,74 @@
+openapi: 3.0.1
+info:
+  title: A tag that spans resources
+  version: "1.0.0"
+  description: >
+    The sidebar's shape on a multi-tag document. `Billing` holds two resources
+    (`/invoices`, `/payments`), `Admin` one (`/users`).
+
+    EXPECTED: the sidebar opens with every group closed, the schema catalogue
+    included; `Billing` shows a sub-heading per resource and `Admin` shows none;
+    arriving on a page opens the group that holds it. Every other driven
+    document has tags of one resource each, so the sub-heading was untested.
+tags:
+  - name: Billing
+  - name: Admin
+paths:
+  /invoices:
+    get:
+      operationId: listInvoices
+      tags: [Billing]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Invoice' } }
+  /invoices/{id}:
+    get:
+      operationId: getInvoice
+      tags: [Billing]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+  /payments:
+    get:
+      operationId: listPayments
+      tags: [Billing]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+  /users:
+    get:
+      operationId: listUsers
+      tags: [Admin]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/User' } }
+components:
+  schemas:
+    Invoice:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        payment: { $ref: '#/components/schemas/Payment' }
+    Payment:
+      type: object
+      properties:
+        amount: { type: number }
+    User:
+      type: object
+      properties:
+        name: { type: string }

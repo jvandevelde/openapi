@@ -1,0 +1,71 @@
+openapi: 3.0.1
+info:
+  title: Long and circular component $ref chains
+  version: "1.0.0"
+  description: >
+    `derefComponent` follows `$ref` chains for NON-schema components —
+    parameters, responses, request bodies. None of those are schema keywords, so
+    the schema walker never sees them and this is the only guard on that path.
+
+    It used to follow a fixed `refs.componentDerefHops: 8`. That is a structural
+    cutoff under I15: a chain longer than the cap resolved to the *intermediate*
+    `$ref` rather than the target, so a deep component came back looking
+    unresolvable when it was merely deep — and nothing said so. It now follows a
+    set of the pointers already visited, which has no length limit and also
+    terminates a cycle that a hop count only survived by accident.
+
+    Nothing else in the repository chains component refs at all, let alone past
+    eight hops or back on itself.
+
+    EXPECTED: `getDeep` shows a `tenantId` query parameter with its real
+    description, resolved through ten hops. `getCircular` does not hang, and its
+    parameter renders as whatever the cycle stopped on rather than throwing.
+paths:
+  /deep:
+    get:
+      operationId: getDeep
+      tags: [Chains]
+      summary: A parameter ten $ref hops from its definition
+      parameters:
+        - $ref: '#/components/parameters/Hop1'
+      responses:
+        "200": { description: OK. }
+  /circular:
+    get:
+      operationId: getCircular
+      tags: [Chains]
+      summary: A parameter whose $ref chain closes on itself
+      parameters:
+        - $ref: '#/components/parameters/LoopA'
+      responses:
+        "200": { description: OK. }
+
+components:
+  parameters:
+    # Ten hops — two past the old cap of eight, so the old code resolved to Hop9
+    # (still a bare $ref) and the parameter rendered with no name and no schema.
+    Hop1:  { $ref: '#/components/parameters/Hop2' }
+    Hop2:  { $ref: '#/components/parameters/Hop3' }
+    Hop3:  { $ref: '#/components/parameters/Hop4' }
+    Hop4:  { $ref: '#/components/parameters/Hop5' }
+    Hop5:  { $ref: '#/components/parameters/Hop6' }
+    Hop6:  { $ref: '#/components/parameters/Hop7' }
+    Hop7:  { $ref: '#/components/parameters/Hop8' }
+    Hop8:  { $ref: '#/components/parameters/Hop9' }
+    Hop9:  { $ref: '#/components/parameters/Hop10' }
+    Hop10: { $ref: '#/components/parameters/TenantId' }
+
+    TenantId:
+      name: tenantId
+      in: query
+      required: true
+      description: >
+        EXPECTED: this description reaches the operation page. If the parameter
+        renders unnamed or with no description, the chain was cut short.
+      schema: { type: string, format: uuid }
+
+    # A genuine cycle. A hop count "survives" this by running out; the set stops
+    # at the repeat, which is the difference between terminating and terminating
+    # for the right reason.
+    LoopA: { $ref: '#/components/parameters/LoopB' }
+    LoopB: { $ref: '#/components/parameters/LoopA' }

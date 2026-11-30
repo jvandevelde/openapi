@@ -1,0 +1,80 @@
+openapi: 3.0.1
+info: { title: Polymorphic fixture, version: "1.0.0" }
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+paths:
+  /events:
+    post:
+      operationId: submitEvent
+      tags: [Events]
+      summary: Submit an event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Event' }
+      responses:
+        "202": { description: Accepted. }
+  /search:
+    post:
+      operationId: search
+      tags: [Search]
+      summary: Search with filters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filters:
+                  type: array
+                  items: { $ref: '#/components/schemas/Filter' }
+      responses:
+        "200": { description: Results. }
+components:
+  schemas:
+    Event:
+      description: Discriminated union. Common fields must hoist.
+      oneOf:
+        - $ref: '#/components/schemas/CreatedEvent'
+        - $ref: '#/components/schemas/DeletedEvent'
+      discriminator:
+        propertyName: kind
+        mapping:
+          created: '#/components/schemas/CreatedEvent'
+          deleted: '#/components/schemas/DeletedEvent'
+    CreatedEvent:
+      type: object
+      required: [id, kind, at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [created] }
+        at: { type: string, format: date-time }
+        payload: { type: string }
+    DeletedEvent:
+      type: object
+      required: [id, kind, at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [deleted] }
+        at: { type: string, format: date-time }
+        reason: { type: string }
+    Filter:
+      description: Undiscriminated union, and one variant cycles back to it.
+      anyOf:
+        - $ref: '#/components/schemas/NameFilter'
+        - $ref: '#/components/schemas/GroupFilter'
+    NameFilter:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    GroupFilter:
+      type: object
+      required: [any]
+      properties:
+        any:
+          type: array
+          items: { $ref: '#/components/schemas/Filter' }

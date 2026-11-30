@@ -1,0 +1,98 @@
+openapi: 3.0.1
+info:
+  title: Recursion no payload can satisfy
+  version: "1.0.0"
+  description: >
+    A property that is required, not nullable, and whose `$ref` leads back into
+    its own schema through nothing but more required, non-nullable object
+    properties. This is a valid OpenAPI 3.0 document — nothing forbids it, and
+    it turns up in real specs, typically where `required` was applied to every
+    property or a nullable back-reference lost its `nullable`. What it cannot
+    have is a finite instance: every `Node` needs a `parent`, which is a `Node`.
+
+    EXPECTED: every page terminates. The example shows `null` at the stop with
+    the recursion note, and Copy JSON copies `null` there — the one finite
+    answer, and deliberate (ADR 0042). The tree shows the row as a cycle stop.
+
+    Beside it, the shapes that look similar and DO have a finite instance:
+    optional recursion (the key could be left out — today it still copies as
+    `null`; feature-design 0005 proposes omitting it), nullable recursion
+    (`null` is valid, and is what the copy has), and recursion through an
+    array (`[]` is valid). The nullable one is written the only way 3.0 allows,
+    `nullable: true` beside `allOf: [$ref]`, and must still show its recursion
+    marker rather than an empty object.
+paths:
+  /nodes/{id}:
+    get:
+      operationId: getNode
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+  /pairs/{id}:
+    get:
+      operationId: getPair
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairLeft' }
+components:
+  schemas:
+    # Unsatisfiable: a direct self-reference, required and not nullable.
+    Node:
+      type: object
+      required: [id, parent]
+      properties:
+        id: { type: string }
+        parent: { $ref: '#/components/schemas/Node' }
+
+    # Unsatisfiable: the same, closed through a second schema.
+    PairLeft:
+      type: object
+      required: [right]
+      properties:
+        right: { $ref: '#/components/schemas/PairRight' }
+    PairRight:
+      type: object
+      required: [left]
+      properties:
+        left: { $ref: '#/components/schemas/PairLeft' }
+
+    # Satisfiable: the recursion is optional, so it can be left out.
+    OptionalNode:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        parent: { $ref: '#/components/schemas/OptionalNode' }
+
+    # Satisfiable: required, but nullable — `null` is a valid value. In 3.0 a
+    # `$ref` ignores its siblings, so the nullable back-reference is written as
+    # an `allOf` wrapper.
+    NullableNode:
+      type: object
+      required: [id, parent]
+      properties:
+        id: { type: string }
+        parent:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/NullableNode'
+
+    # Satisfiable: required, but through an array — `[]` is a valid value.
+    TreeNode:
+      type: object
+      required: [id, children]
+      properties:
+        id: { type: string }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/TreeNode' }

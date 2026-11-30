@@ -1,0 +1,118 @@
+openapi: 3.0.1
+info:
+  title: Union positions
+  version: 1.0.0
+  description: >
+    Pins how a variant choice is placed (ADR 0055): a default per union, and an
+    override per position, where a position is the nearest enclosing component
+    plus the path inside it.
+
+
+    `Transfer` holds `PaymentMethod` at two fields, `from` and `to`, so one
+    transfer can be paid by card and settled to a bank account. `Ledger`
+    reaches `Transfer` along two paths, `primary` and `history[]`, so the one
+    component-relative position `Transfer|.from` is reached twice. A choice
+    there is one fact about `Transfer`, not two facts about the routes to it.
+
+
+    `Transfer.notify` is an **anonymous** union, declared inline at the
+    property. No other fixture has one at a property position, which is why
+    the Fields and Example tabs could key it differently for as long as they
+    did: the tree by its row id, the generator by `$.notify`.
+
+paths:
+  /ledgers:
+    post:
+      operationId: createLedger
+      tags: [Ledgers]
+      summary: Open a ledger
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Ledger' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ledger' }
+
+components:
+  schemas:
+
+    Ledger:
+      type: object
+      required: [id, primary]
+      properties:
+        id:
+          type: string
+          format: uuid
+        # Transfer|.from via $.primary.from
+        primary:
+          $ref: '#/components/schemas/Transfer'
+        # Transfer|.from again, via $.history[].from
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transfer'
+
+    Transfer:
+      type: object
+      required: [from, to, notify]
+      properties:
+        # Transfer|.from and Transfer|.to: one union, two positions.
+        from:
+          $ref: '#/components/schemas/PaymentMethod'
+        to:
+          $ref: '#/components/schemas/PaymentMethod'
+        # Anonymous: keyed by its position alone, in both tabs.
+        notify:
+          oneOf:
+            - $ref: '#/components/schemas/EmailNotice'
+            - $ref: '#/components/schemas/SmsNotice'
+
+    PaymentMethod:
+      oneOf:
+        - $ref: '#/components/schemas/CardPayment'
+        - $ref: '#/components/schemas/BankPayment'
+        - $ref: '#/components/schemas/WalletPayment'
+      discriminator:
+        propertyName: kind
+        mapping:
+          card: '#/components/schemas/CardPayment'
+          bank: '#/components/schemas/BankPayment'
+          wallet: '#/components/schemas/WalletPayment'
+
+    CardPayment:
+      type: object
+      required: [kind, cardToken]
+      properties:
+        kind: { type: string, enum: [card] }
+        cardToken: { type: string }
+
+    BankPayment:
+      type: object
+      required: [kind, iban]
+      properties:
+        kind: { type: string, enum: [bank] }
+        iban: { type: string }
+
+    WalletPayment:
+      type: object
+      required: [kind, walletId]
+      properties:
+        kind: { type: string, enum: [wallet] }
+        walletId: { type: string }
+
+    EmailNotice:
+      type: object
+      required: [address]
+      properties:
+        address: { type: string, format: email }
+
+    SmsNotice:
+      type: object
+      required: [number]
+      properties:
+        number: { type: string }

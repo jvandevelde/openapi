@@ -1,0 +1,83 @@
+openapi: 3.0.3
+info:
+  title: Media types fixture
+  version: "1.0.0"
+  description: >
+    Bodies that declare more than one media type. Types carrying the same
+    payload are one card that names them all; types whose payloads differ are
+    one card with a choice between them. "The same payload" is the response
+    grouping's rule: one `$ref` or one object, and the same example.
+paths:
+  /pets:
+    post:
+      operationId: createPet
+      summary: Two types share a payload, a third differs
+      description: >
+        JSON and XML `$ref` Pet; the form encoding is an inline schema. The
+        request body is one card offering two choices — "application/json,
+        application/xml" and the form. 201 is JSON and XML through one `$ref`,
+        so one card with no choice at all.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Pet' }
+          application/xml:
+            schema: { $ref: '#/components/schemas/Pet' }
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                tag: { type: string }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pet' }
+            application/xml:
+              schema: { $ref: '#/components/schemas/Pet' }
+  /pets/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getPet
+      summary: Every type differs
+      description: >
+        200 is JSON as Pet and CSV as a string — two payloads, two choices.
+        404 is JSON twice over with different examples, under two types: the
+        examples differ, so they are two choices.
+      responses:
+        "200":
+          description: The pet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pet' }
+            text/csv:
+              schema: { type: string }
+        "404":
+          description: No pet has this id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: not_found, message: No pet has this id. }
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: about:blank, message: Not Found }
+components:
+  schemas:
+    Pet:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        tag: { type: string }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

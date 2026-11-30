@@ -1,0 +1,84 @@
+openapi: 3.0.1
+info:
+  title: Example size cap
+  version: 1.0.0
+  description: >
+    A wide, entirely acyclic fan-out: 6 levels of 5 branches each, so a full
+    example would be 5^6 = 15,625 leaves.
+
+    Nothing here recurses. Both cycle guards stay silent, and generation still
+    terminates on its own — this is the case the size cap exists for, where a
+    finite payload is nonetheless an unreasonable one, because a shared subtree
+    re-expands on every distinct path.
+
+    Expect the 5000-node cap to engage on Fanout0, annotated inline as
+    `size cap reached` and counted in the footer. It truncates the frontier,
+    not every remaining node, so a handful of markers appear rather than
+    thousands.
+paths:
+  /fanout:
+    get:
+      operationId: getFanout
+      tags: [Stress]
+      summary: Return the widest payload in the fixture set
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Fanout0' }
+
+components:
+  schemas:
+    Fanout0:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout1' }
+        branch1: { $ref: '#/components/schemas/Fanout1' }
+        branch2: { $ref: '#/components/schemas/Fanout1' }
+        branch3: { $ref: '#/components/schemas/Fanout1' }
+        branch4: { $ref: '#/components/schemas/Fanout1' }
+    Fanout1:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout2' }
+        branch1: { $ref: '#/components/schemas/Fanout2' }
+        branch2: { $ref: '#/components/schemas/Fanout2' }
+        branch3: { $ref: '#/components/schemas/Fanout2' }
+        branch4: { $ref: '#/components/schemas/Fanout2' }
+    Fanout2:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout3' }
+        branch1: { $ref: '#/components/schemas/Fanout3' }
+        branch2: { $ref: '#/components/schemas/Fanout3' }
+        branch3: { $ref: '#/components/schemas/Fanout3' }
+        branch4: { $ref: '#/components/schemas/Fanout3' }
+    Fanout3:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout4' }
+        branch1: { $ref: '#/components/schemas/Fanout4' }
+        branch2: { $ref: '#/components/schemas/Fanout4' }
+        branch3: { $ref: '#/components/schemas/Fanout4' }
+        branch4: { $ref: '#/components/schemas/Fanout4' }
+    Fanout4:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout5' }
+        branch1: { $ref: '#/components/schemas/Fanout5' }
+        branch2: { $ref: '#/components/schemas/Fanout5' }
+        branch3: { $ref: '#/components/schemas/Fanout5' }
+        branch4: { $ref: '#/components/schemas/Fanout5' }
+    Fanout5:
+      type: object
+      properties:
+        branch0: { $ref: '#/components/schemas/Fanout6' }
+        branch1: { $ref: '#/components/schemas/Fanout6' }
+        branch2: { $ref: '#/components/schemas/Fanout6' }
+        branch3: { $ref: '#/components/schemas/Fanout6' }
+        branch4: { $ref: '#/components/schemas/Fanout6' }
+    Fanout6:
+      type: object
+      properties:
+        value: { type: string }

@@ -1,0 +1,463 @@
+openapi: 3.0.1
+info:
+  title: A tree of documented fields
+  version: 1.0.0
+  description: >
+    Forty-one properties on one object, every one of them carrying prose long
+    enough to overflow the two-line clamp. Nothing else here is interesting:
+    no unions, no cycles, no refs, no enums. The subject is the *count*.
+
+    Every documented field builds a `DescriptionView`, and each of those has
+    to be measured against a real layout to decide whether it needs a
+    `Show more` control. ADR 0036 batches that measurement into one pass;
+    before it, each view owned its own timer and interleaved a read, a write,
+    a read and a write in its own task — roughly 1.4 forced layouts each, over
+    a tree that grew with every expand.
+
+    No other committed fixture has the density to see this. The richest is
+    `row-detail.yaml` at eleven descriptions, where a regression costs fifteen
+    layouts instead of three and hides inside the noise. Forty-one makes the
+    two behaviours differ by an order of magnitude, which is what lets the
+    tier-3 assertion be a property — layouts do not grow per description —
+    rather than a calibrated threshold.
+
+    Breadth and depth are covered by `wide-schema.yaml` and the generated perf
+    corpus; this pins one dimension neither of those does, and the prose is
+    long rather than numerous because a description that fits inside the clamp
+    leaves the measurement with nothing to decide.
+
+    Read `DocumentedRecord` on the Fields tab.
+
+paths:
+  /records:
+    get:
+      operationId: listRecords
+      tags: [Records]
+      summary: List records
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentedRecord' }
+
+components:
+  schemas:
+    DocumentedRecord:
+      type: object
+      description: >
+        One flat object. The tree that renders it is forty-one rows of prose
+        and nothing else, so a measurement cost that scales with the number of
+        descriptions has nowhere to hide.
+      required: [recordId]
+      properties:
+        recordId:
+          type: string
+          description: >
+            The identifier this record is addressed by. Carried through
+            the pipeline unchanged and never interpreted by the explorer,
+            which is the point: this text exists to be long enough that
+            the two-line clamp actually engages and the measurement has
+            something real to decide. A description short enough to fit
+            would leave the toggle hidden and the layout read trivially
+            satisfied, which measures nothing.
+        record0:
+          type: string
+          description: >
+            The record0 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        ledger1:
+          type: integer
+          description: >
+            The ledger1 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        consignment2:
+          type: number
+          description: >
+            The consignment2 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        manifest3:
+          type: boolean
+          description: >
+            The manifest3 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        tariff4:
+          type: string
+          description: >
+            The tariff4 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        facility5:
+          type: integer
+          description: >
+            The facility5 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        carrier6:
+          type: number
+          description: >
+            The carrier6 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        batch7:
+          type: boolean
+          description: >
+            The batch7 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        invoice8:
+          type: string
+          description: >
+            The invoice8 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        shipment9:
+          type: integer
+          description: >
+            The shipment9 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        record10:
+          type: number
+          description: >
+            The record10 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        ledger11:
+          type: boolean
+          description: >
+            The ledger11 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        consignment12:
+          type: string
+          description: >
+            The consignment12 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        manifest13:
+          type: integer
+          description: >
+            The manifest13 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        tariff14:
+          type: number
+          description: >
+            The tariff14 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        facility15:
+          type: boolean
+          description: >
+            The facility15 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        carrier16:
+          type: string
+          description: >
+            The carrier16 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        batch17:
+          type: integer
+          description: >
+            The batch17 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        invoice18:
+          type: number
+          description: >
+            The invoice18 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        shipment19:
+          type: boolean
+          description: >
+            The shipment19 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        record20:
+          type: string
+          description: >
+            The record20 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        ledger21:
+          type: integer
+          description: >
+            The ledger21 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        consignment22:
+          type: number
+          description: >
+            The consignment22 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        manifest23:
+          type: boolean
+          description: >
+            The manifest23 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        tariff24:
+          type: string
+          description: >
+            The tariff24 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        facility25:
+          type: integer
+          description: >
+            The facility25 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        carrier26:
+          type: number
+          description: >
+            The carrier26 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        batch27:
+          type: boolean
+          description: >
+            The batch27 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        invoice28:
+          type: string
+          description: >
+            The invoice28 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        shipment29:
+          type: integer
+          description: >
+            The shipment29 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        record30:
+          type: number
+          description: >
+            The record30 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        ledger31:
+          type: boolean
+          description: >
+            The ledger31 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        consignment32:
+          type: string
+          description: >
+            The consignment32 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        manifest33:
+          type: integer
+          description: >
+            The manifest33 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        tariff34:
+          type: number
+          description: >
+            The tariff34 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        facility35:
+          type: boolean
+          description: >
+            The facility35 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        carrier36:
+          type: string
+          description: >
+            The carrier36 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        batch37:
+          type: integer
+          description: >
+            The batch37 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        invoice38:
+          type: number
+          description: >
+            The invoice38 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.
+        shipment39:
+          type: boolean
+          description: >
+            The shipment39 of this record. Carried through the pipeline
+            unchanged and never interpreted by the explorer, which is the
+            point: this text exists to be long enough that the two-line
+            clamp actually engages and the measurement has something real
+            to decide. A description short enough to fit would leave the
+            toggle hidden and the layout read trivially satisfied, which
+            measures nothing.

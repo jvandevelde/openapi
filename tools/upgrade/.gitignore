@@ -1,0 +1,7 @@
+out/
+.cache/
+test/node_modules/
+java/target/
+csharp/publish/
+csharp/*/bin/
+csharp/*/obj/

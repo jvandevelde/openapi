@@ -1,0 +1,296 @@
+openapi: 3.0.3
+info:
+  title: openapi-upgrade — nullable references (3.0)
+  version: '1.0'
+  description: |
+    Every shape in which a 3.0 document marks a referenced schema nullable, for
+    each kind of thing a property can reference: an object, an enum, a list
+    and a dictionary. `test/expect.json` holds, per `Account` property, the
+    exact 3.1 output and what a strict 2020-12 validator must accept.
+
+    The case this tool exists for is the two-item `allOf` (1B): the `$ref` in
+    one member, `nullable: true` and the prose in the other. 3.0 ignores
+    siblings of `$ref`, so this is how most hand-written documents say "this
+    field is an Address, or null". Scalar's upgrader leaves the member's
+    `nullable` behind as a dead keyword, and the field stops being nullable.
+
+    Every property is `required`, so "nullable" cannot be confused with "may be
+    absent" in generated code.
+paths:
+  /accounts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getAccount
+      parameters:
+        # 1B on a parameter schema, not a property.
+        - name: status
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Status'
+              - nullable: true
+                description: Filter by status; null means any.
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                # 1B on a whole response body.
+                allOf:
+                  - $ref: '#/components/schemas/Account'
+                  - nullable: true
+                    description: The account, or null when it was deleted.
+              example:
+                # Data, not a schema: an example that happens to look like
+                # the idiom must come through untouched.
+                allOf:
+                  - nullable: true
+    put:
+      operationId: putAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Account' }
+      responses:
+        '204': { description: stored }
+components:
+  schemas:
+    Address:
+      type: object
+      required: [line1]
+      properties:
+        line1: { type: string }
+        city: { type: string }
+    Status:
+      type: string
+      enum: [active, inactive]
+    AddressList:
+      type: array
+      items: { $ref: '#/components/schemas/Address' }
+    AddressMap:
+      type: object
+      additionalProperties: { $ref: '#/components/schemas/Address' }
+
+    # 1B as a component of its own: a nullable alias.
+    MaybeAddress:
+      allOf:
+        - $ref: '#/components/schemas/Address'
+        - nullable: true
+          description: An address, or null.
+
+    Account:
+      type: object
+      required:
+        - objPlain
+        - obj1B
+        - obj1BTyped
+        - obj1BNotNullable
+        - obj1BWrapperDescription
+        - obj1BReadOnly
+        - obj1A
+        - objTwoStructural
+        - objViaAlias
+        - objTypedWrapper
+        - obj1AMemberProse
+        - objTypedWrapperInline
+        - enumPlain
+        - enum1B
+        - enum1BTyped
+        - enum1A
+        - enumTypedWrapper
+        - listPlain
+        - list1B
+        - list1BTyped
+        - listInline
+        - listOfNullable
+        - listTypedWrapper
+        - mapPlain
+        - map1B
+        - mapInline
+        - mapOfNullable
+        - mapTypedWrapper
+      properties:
+
+        # -- objects ---------------------------------------------------------
+        # Control: a plain reference, not nullable.
+        objPlain:
+          $ref: '#/components/schemas/Address'
+        # 1B, the case this tool is for.
+        obj1B:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true
+              description: Address used for invoicing
+        # 1B with a `type` in the member (Redocly-style). Scalar turns the
+        # member into `type: [object, 'null']`, which inside an allOf still
+        # requires an Address.
+        obj1BTyped:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              nullable: true
+              description: Address used for invoicing
+        # `nullable: false` is the default: the member is only prose.
+        obj1BNotNullable:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: false
+              description: Address used for invoicing
+        # Prose on the wrapper and on the member: the wrapper's wins, as it
+        # does in the explorer (compose.ts), and the member's other
+        # annotations still come through.
+        obj1BWrapperDescription:
+          description: Wrapper prose wins
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true
+              description: Member prose loses
+              deprecated: true
+        # Another annotation riding along with nullable.
+        obj1BReadOnly:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true
+              readOnly: true
+        # 1A: nullable beside a single-item allOf. Scalar already handles it.
+        obj1A:
+          nullable: true
+          description: Address used for invoicing
+          allOf:
+            - $ref: '#/components/schemas/Address'
+        # Two structural members: real composition, not the idiom. Left
+        # alone; the nullable marker is reported as ignored.
+        objTwoStructural:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              properties:
+                note: { type: string }
+            - nullable: true
+        # Through the nullable alias component.
+        objViaAlias:
+          $ref: '#/components/schemas/MaybeAddress'
+        # 1A with a `type` on the wrapper (Redocly-style), prose in a member.
+        # Scalar writes `type: [object, 'null']` beside the allOf, and the
+        # $ref member still rejects null.
+        objTypedWrapper:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - description: Address used for invoicing
+        # 1A with the prose in a member. Scalar keeps the member inside the
+        # non-null branch: anyOf [{allOf: [$ref, {description}]}, null].
+        obj1AMemberProse:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - description: Address used for invoicing
+        # A typed wrapper over inline members (Redocly's own example). The
+        # type moves into the non-null branch, where it still applies.
+        objTypedWrapperInline:
+          type: object
+          nullable: true
+          description: A person
+          allOf:
+            - type: object
+              required: [name]
+              properties:
+                name: { type: string }
+            - type: object
+              properties:
+                age: { type: number }
+
+        # -- enums -----------------------------------------------------------
+        enumPlain:
+          $ref: '#/components/schemas/Status'
+        enum1B:
+          allOf:
+            - $ref: '#/components/schemas/Status'
+            - nullable: true
+              description: Current account status
+        enum1BTyped:
+          allOf:
+            - $ref: '#/components/schemas/Status'
+            - type: string
+              nullable: true
+              description: Current account status
+        enum1A:
+          nullable: true
+          description: Current account status
+          allOf:
+            - $ref: '#/components/schemas/Status'
+        enumTypedWrapper:
+          type: string
+          nullable: true
+          description: Current account status
+          allOf:
+            - $ref: '#/components/schemas/Status'
+
+        # -- lists -----------------------------------------------------------
+        listPlain:
+          $ref: '#/components/schemas/AddressList'
+        # A nullable reference to a list component.
+        list1B:
+          allOf:
+            - $ref: '#/components/schemas/AddressList'
+            - nullable: true
+              description: Previous addresses
+        list1BTyped:
+          allOf:
+            - $ref: '#/components/schemas/AddressList'
+            - type: array
+              nullable: true
+              description: Previous addresses
+        # A nullable inline list of references. Typed, so Scalar's rule 1.
+        listInline:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/Address'
+        # A list whose items are nullable references.
+        listOfNullable:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Address'
+              - nullable: true
+        listTypedWrapper:
+          type: array
+          nullable: true
+          description: Previous addresses
+          allOf:
+            - $ref: '#/components/schemas/AddressList'
+
+        # -- dictionaries ----------------------------------------------------
+        mapPlain:
+          $ref: '#/components/schemas/AddressMap'
+        map1B:
+          allOf:
+            - $ref: '#/components/schemas/AddressMap'
+            - nullable: true
+              description: Addresses by label
+        mapInline:
+          type: object
+          nullable: true
+          additionalProperties:
+            $ref: '#/components/schemas/Address'
+        # A dictionary whose values are nullable references.
+        mapOfNullable:
+          type: object
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/Address'
+              - nullable: true
+        mapTypedWrapper:
+          type: object
+          nullable: true
+          description: Addresses by label
+          allOf:
+            - $ref: '#/components/schemas/AddressMap'

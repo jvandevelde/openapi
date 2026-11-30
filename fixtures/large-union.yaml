@@ -1,0 +1,88 @@
+openapi: 3.0.1
+info: { title: Large union regression fixture, version: "1.0.0" }
+# Regression fixture for spec.md §11.1: a union past tree.ts's
+# LARGE_UNION_THRESHOLD (8) variants must render as a sorted <select>
+# (renderVariantSelect), not the button tab bar (renderVariantTabs), which
+# becomes an unscannable wall of wrapped buttons at this size. Ten variants,
+# deliberately listed and mapped here in scrambled (non-alphabetical) order,
+# so drive.mjs's sort assertion actually exercises reordering rather than
+# passing by accident because discovery order already happened to be sorted.
+paths:
+  /events:
+    post:
+      operationId: submitLargeEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LargeEvent' }
+      responses:
+        "202": { description: Accepted. }
+components:
+  schemas:
+    LargeEvent:
+      description: Ten-variant discriminated union — past the tab-bar threshold.
+      oneOf:
+        - $ref: '#/components/schemas/ZetaEvent'
+        - $ref: '#/components/schemas/AlphaEvent'
+        - $ref: '#/components/schemas/MikeEvent'
+        - $ref: '#/components/schemas/BravoEvent'
+        - $ref: '#/components/schemas/OscarEvent'
+        - $ref: '#/components/schemas/DeltaEvent'
+        - $ref: '#/components/schemas/WhiskeyEvent'
+        - $ref: '#/components/schemas/CharlieEvent'
+        - $ref: '#/components/schemas/VictorEvent'
+        - $ref: '#/components/schemas/EchoEvent'
+      discriminator:
+        propertyName: kind
+        mapping:
+          zeta: '#/components/schemas/ZetaEvent'
+          alpha: '#/components/schemas/AlphaEvent'
+          mike: '#/components/schemas/MikeEvent'
+          bravo: '#/components/schemas/BravoEvent'
+          oscar: '#/components/schemas/OscarEvent'
+          delta: '#/components/schemas/DeltaEvent'
+          whiskey: '#/components/schemas/WhiskeyEvent'
+          charlie: '#/components/schemas/CharlieEvent'
+          victor: '#/components/schemas/VictorEvent'
+          echo: '#/components/schemas/EchoEvent'
+    ZetaEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [zeta] } }
+    AlphaEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [alpha] } }
+    MikeEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [mike] } }
+    BravoEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [bravo] } }
+    OscarEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [oscar] } }
+    DeltaEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [delta] } }
+    WhiskeyEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [whiskey] } }
+    CharlieEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [charlie] } }
+    VictorEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [victor] } }
+    EchoEvent:
+      type: object
+      required: [id, kind]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [echo] } }

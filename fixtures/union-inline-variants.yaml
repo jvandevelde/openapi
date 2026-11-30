@@ -1,0 +1,57 @@
+openapi: 3.0.1
+info: { title: Inline union variants, version: "1.0.0" }
+# Every other union in this directory is built entirely from `$ref`s, so every
+# branch has a component behind it, a name from `shortName`, and a page of its
+# own to link to. An inline branch has none of those: `UnionBranch.pointer` is
+# undefined, the name falls back to the positional `variant N`, and there is
+# nowhere for the selected variant to link *to*.
+#
+# `Destination` mixes the two deliberately. The one ref'd branch must render its
+# name as a link to `PickupPoint`; the two inline branches must render theirs as
+# plain text — not as a link to nothing, and not as a link to the union's own
+# page, which is the shape of the bug this exists to catch.
+paths:
+  /shipments:
+    post:
+      operationId: createShipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Shipment' }
+      responses:
+        "201": { description: Created. }
+components:
+  schemas:
+    Shipment:
+      type: object
+      required: [reference, destination]
+      properties:
+        reference: { type: string }
+        destination: { $ref: '#/components/schemas/Destination' }
+    Destination:
+      description: >
+        Where a shipment is going. No discriminator, so each branch is
+        identified by what only it requires (spec.md §11.2).
+      oneOf:
+        # A component: the one branch with a page behind it.
+        - $ref: '#/components/schemas/PickupPoint'
+        # Written in place. Nothing names it, so the reader is offered
+        # `variant 2` and there is nothing to open.
+        - type: object
+          required: [street, city]
+          properties:
+            street: { type: string }
+            city: { type: string }
+            postcode: { type: string }
+        - type: object
+          required: [poBox]
+          properties:
+            poBox: { type: string }
+            city: { type: string }
+    PickupPoint:
+      type: object
+      required: [pointId]
+      properties:
+        pointId: { type: string }
+        city: { type: string }

@@ -1,0 +1,22 @@
+openapi: 3.0.4
+info: { title: Patch version 3.0.4, version: "1.0.0" }
+servers: [{ url: https://api.example.com/v1, description: Production }]
+paths:
+  /ping:
+    get:
+      operationId: ping
+      tags: [Health]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Pong.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pong' }
+components:
+  schemas:
+    Pong:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }

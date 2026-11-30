@@ -1,0 +1,48 @@
+openapi: 3.0.1
+info: { title: Description sanitizing and clamping fixture, version: "1.0.0" }
+# spec.md §12 / criteria 21-22. Two schemas, neither one referenced by any
+# operation — WalkComponents visits every declared component schema
+# regardless (src/Builder/SpecLoader.cs), so both still get their own page.
+#
+#  - RichDescription: legitimate rich HTML (table, <pre>, list, blockquote,
+#    inline code, a real link) that must render inside the ~68ch measure
+#    without breaking the row, and clamp only if it actually overflows two
+#    lines (a real browser, not the headless harness — jsdom computes no
+#    layout, so scrollHeight/clientHeight are both always 0 there).
+#  - HostileDescription: a description an attacker fully controls (the spec
+#    document itself, or anything upstream of it) — <script>, an onerror
+#    handler, and a javascript: href must all be stripped, with the
+#    surrounding legitimate markup still legible.
+paths:
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        "200":
+          description: ok
+components:
+  schemas:
+    RichDescription:
+      type: object
+      description: >-
+        A description with <strong>real</strong> structure: a short intro,
+        then <blockquote>a quoted aside worth calling out</blockquote>, a
+        list of <code>reasons</code>: <ul><li>one</li><li>two</li></ul>, a
+        preformatted block <pre>short line
+        a second line that is deliberately much longer than sixty eight characters so it would wrap if pre did not scroll instead</pre>
+        and a table of codes: <table><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody><tr><td>1</td><td>ok</td></tr><tr><td>2</td><td>retry</td></tr></tbody></table>
+        See <a href="https://example.com/docs">the docs</a> for more, and note
+        this paragraph alone runs well past two lines so the clamp affordance
+        has something real to measure against once it is actually laid out
+        in a browser rather than parsed as a string.
+      properties:
+        id: { type: string }
+    HostileDescription:
+      type: object
+      description: >-
+        Ordinary text, then an attack: <script>alert(1)</script>
+        <img src="x" onerror="alert(document.cookie)">
+        <a href="javascript:alert(1)" onclick="alert(2)">click me</a>
+        — and the ordinary text continues right after it.
+      properties:
+        id: { type: string }

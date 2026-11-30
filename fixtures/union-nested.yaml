@@ -1,0 +1,127 @@
+openapi: 3.0.1
+info:
+  title: Nested polymorphism
+  version: 1.0.0
+  description: >
+    A union whose branch is itself a union, a variant carrying a *different*
+    union, and recursion that runs back through a variant.
+
+    No spec in specs-in/ or contract-kit/fixtures/ has a union-of-unions, so
+    this is the only fixture that exercises nested union blocks and the
+    independent variant selection they need.
+
+    Expect three stacked union blocks on Drawing: Drawing -> Shape -> Style.
+    Choosing `composite` on Shape reveals `parts: Shape[]`, which the cycle
+    guard must stop because Shape is already open on that path, while `style`
+    keeps expanding because it is a different schema on a different branch.
+paths:
+  /drawings:
+    post:
+      operationId: createDrawing
+      tags: [Drawings]
+      summary: Submit a drawing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Drawing' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drawing' }
+
+components:
+  schemas:
+
+    Drawing:
+      description: >
+        Outer union with no discriminator. Its first branch, Shape, is itself a
+        union — so the variant body is another union block rather than a field
+        list, and the "identified by" hint is suppressed because a union has no
+        fields of its own to be identified by.
+      oneOf:
+        - $ref: '#/components/schemas/Shape'
+        - $ref: '#/components/schemas/Label'
+
+    Label:
+      description: A plain, non-polymorphic branch, for contrast with Shape.
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+        anchor:
+          type: string
+          enum: [start, middle, end]
+
+    Shape:
+      description: >
+        Discriminated inner union. Tabs must be labelled with the wire values
+        (`circle`, `composite`), not the schema names.
+      oneOf:
+        - $ref: '#/components/schemas/Circle'
+        - $ref: '#/components/schemas/Composite'
+      discriminator:
+        propertyName: kind
+        mapping:
+          circle: '#/components/schemas/Circle'
+          composite: '#/components/schemas/Composite'
+
+    Circle:
+      type: object
+      required: [kind, radius]
+      properties:
+        kind:
+          type: string
+          enum: [circle]
+        radius:
+          type: number
+          minimum: 0
+
+    Composite:
+      description: >
+        The interesting variant. `parts` closes a loop back through the union
+        it belongs to; `style` opens an unrelated union that must keep
+        expanding regardless.
+      type: object
+      required: [kind, parts]
+      properties:
+        kind:
+          type: string
+          enum: [composite]
+        parts:
+          type: array
+          items: { $ref: '#/components/schemas/Shape' }
+        style:
+          $ref: '#/components/schemas/Style'
+
+    Style:
+      description: >
+        A third union, reached only from inside a variant of the second. Its
+        selection must be independent of the other two.
+      anyOf:
+        - $ref: '#/components/schemas/Solid'
+        - $ref: '#/components/schemas/Gradient'
+
+    Solid:
+      type: object
+      required: [colour]
+      properties:
+        colour:
+          type: string
+          description: CSS colour keyword or hex value.
+
+    Gradient:
+      type: object
+      required: [from, to]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        angle:
+          type: integer
+          minimum: 0
+          maximum: 360

@@ -1,0 +1,115 @@
+openapi: 3.0.1
+info:
+  title: Union variants built with allOf
+  version: 1.0.0
+  description: >
+    A discriminated union whose variants are `allOf` compositions over a shared
+    base, rather than flat objects.
+
+    Every union in specs-in/ and contract-kit/fixtures/ has flat variants, so
+    nothing else exercises the merge path: common-field hoisting has to see
+    through `allOf` to notice that `id` and `sentAt` come from
+    NotificationBase and are identical in all three variants.
+
+    Expect `id` and `sentAt` hoisted above the tabs; `channel` NOT hoisted,
+    because each variant narrows it to a different single-value enum — the same
+    rule that keeps `kind` out of the common block in
+    contract-kit/fixtures/polymorphic.yaml, reached through one more level of
+    indirection.
+
+    The model tree still shows `allOf` branches as their own rows inside a
+    variant. Merging is used for the analysis, not for the display.
+paths:
+  /notifications:
+    post:
+      operationId: sendNotification
+      tags: [Notifications]
+      summary: Send a notification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Notification' }
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+
+components:
+  schemas:
+
+    Notification:
+      description: Discriminated on `channel`, variants composed with allOf.
+      oneOf:
+        - $ref: '#/components/schemas/EmailNotification'
+        - $ref: '#/components/schemas/SmsNotification'
+        - $ref: '#/components/schemas/PushNotification'
+      discriminator:
+        propertyName: channel
+        mapping:
+          email: '#/components/schemas/EmailNotification'
+          sms: '#/components/schemas/SmsNotification'
+          push: '#/components/schemas/PushNotification'
+
+    NotificationBase:
+      description: >
+        Shared across every variant. `id` and `sentAt` are declared once here
+        and must hoist; `channel` is declared here only as an open string and
+        is narrowed per variant below, so it must not.
+      type: object
+      required: [id, channel, sentAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+        sentAt:
+          type: string
+          format: date-time
+
+    EmailNotification:
+      allOf:
+        - $ref: '#/components/schemas/NotificationBase'
+        - type: object
+          required: [toAddress, subject]
+          properties:
+            channel:
+              type: string
+              enum: [email]
+            toAddress:
+              type: string
+              format: email
+            subject:
+              type: string
+
+    SmsNotification:
+      allOf:
+        - $ref: '#/components/schemas/NotificationBase'
+        - type: object
+          required: [toNumber]
+          properties:
+            channel:
+              type: string
+              enum: [sms]
+            toNumber:
+              type: string
+            segments:
+              type: integer
+              minimum: 1
+
+    PushNotification:
+      allOf:
+        - $ref: '#/components/schemas/NotificationBase'
+        - type: object
+          required: [deviceToken]
+          properties:
+            channel:
+              type: string
+              enum: [push]
+            deviceToken:
+              type: string
+            badge:
+              type: integer

@@ -1,0 +1,102 @@
+openapi: 3.0.1
+info:
+  title: Undiscriminated union, derived hints
+  version: 1.0.0
+  description: >
+    A union with no discriminator, where the tab labels have to be earned
+    rather than read off a mapping.
+
+    Each variant is labelled with the required fields that no *other* variant
+    requires. This fixture is built so all three interesting outcomes appear at
+    once:
+
+      - `amount` is required by every variant, so it hoists into the common
+        block and is excluded from every hint;
+      - CardPayment and BankTransfer each have exactly one unique required
+        field, so they get a real hint (`cardToken`, `iban`);
+      - WalletPayment requires nothing the others do not, so it has no hint to
+        give and must say so plainly rather than leaving the tab unexplained.
+
+    AddressVariant in enterprise-example.yaml covers the first two cases; the
+    third has no coverage anywhere else.
+paths:
+  /payments:
+    post:
+      operationId: capturePayment
+      tags: [Payments]
+      summary: Capture a payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Payment' }
+      responses:
+        '201':
+          description: Captured.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+
+components:
+  schemas:
+
+    Payment:
+      description: >
+        Undiscriminated. Callers disambiguate on which fields are present,
+        which is exactly what the derived hints spell out.
+      anyOf:
+        - $ref: '#/components/schemas/CardPayment'
+        - $ref: '#/components/schemas/BankTransfer'
+        - $ref: '#/components/schemas/WalletPayment'
+
+    CardPayment:
+      type: object
+      required: [amount, cardToken]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Money'
+        cardToken:
+          type: string
+          description: Unique to this variant — this is the hint.
+        last4:
+          type: string
+          maxLength: 4
+
+    BankTransfer:
+      type: object
+      required: [amount, iban]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Money'
+        iban:
+          type: string
+        reference:
+          type: string
+
+    WalletPayment:
+      description: >
+        Requires only `amount`, which every other variant also requires. There
+        is nothing unique to name, and the UI must admit that instead of
+        inventing a label.
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/Money'
+        walletId:
+          type: string
+          description: Optional, so it cannot serve as a distinguishing field.
+
+    Money:
+      description: >
+        Identical `$ref` in all three variants, so `amount` hoists. Had one
+        variant inlined an equivalent object instead, it would not.
+      type: object
+      required: [currency, minorUnits]
+      properties:
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        minorUnits:
+          type: integer

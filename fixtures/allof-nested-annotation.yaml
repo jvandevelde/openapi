@@ -1,0 +1,83 @@
+openapi: 3.0.1
+info:
+  title: The annotation idiom, nested
+  version: 1.0.0
+  description: >
+    `allof-description.yaml` covers one wrapper. This covers wrappers inside
+    wrappers, which is what a document looks like once a shared property block
+    is itself described at the point it is reused.
+
+    EXPECTED: the annotation written closest to the use site wins, and the ones
+    further in still apply wherever the nearer position said nothing. That is
+    the precedence `collapseAllOf` already uses between a wrapper and its
+    branch; nesting must not reverse it (ADR 0035). The opposite reading prints
+    the sentence from the level *furthest* from the field, which is the one
+    describing the type in general rather than this use of it.
+paths:
+  /widgets:
+    get:
+      operationId: listWidgets
+      tags: [Widgets]
+      summary: List widgets
+      responses:
+        '200':
+          description: The widgets.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Widget' }
+
+components:
+  schemas:
+
+    Widget:
+      type: object
+      required: [primary]
+      properties:
+
+        # Both levels carry prose. The outer one is written where the field is
+        # used, so it is the one the reader gets.
+        primary:
+          allOf:
+            - allOf:
+                - $ref: '#/components/schemas/Gauge'
+                - description: A gauge, in the general case.
+            - description: The gauge this widget leads with.
+
+        # The outer level says nothing about prose, so the inner sentence
+        # stands. Collapsing must fill gaps, not blank them.
+        secondary:
+          allOf:
+            - allOf:
+                - $ref: '#/components/schemas/Gauge'
+                - description: A gauge, in the general case.
+            - readOnly: true
+
+        # Annotations other than prose follow the same rule, in both
+        # directions: `deprecated` is only declared inside, `title` only
+        # outside, and both survive.
+        legacy:
+          allOf:
+            - allOf:
+                - $ref: '#/components/schemas/Gauge'
+                - deprecated: true
+            - title: Legacy gauge
+
+        # Three deep, prose at every level. Still the outermost.
+        deep:
+          allOf:
+            - allOf:
+                - allOf:
+                    - $ref: '#/components/schemas/Gauge'
+                    - description: Level three.
+                - description: Level two.
+            - description: Level one, written where the field is used.
+
+    Gauge:
+      type: object
+      description: A reading with a unit. The type's own prose, not any use of it.
+      required: [value]
+      properties:
+        value:
+          type: number
+        unit:
+          type: string

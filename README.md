@@ -8,6 +8,7 @@ Each tool lives in its own directory under [`tools/`](tools/) and is fully self-
 |---|---|---|---|
 | [`operation-ids`](tools/operation-ids/) | Node.js ≥ 20 | Fills in missing `operationId`s with short, deterministic, unique names (OpenAPI 3.0–3.2). | `npx ./tools/operation-ids spec.yaml` |
 | [`api-diff`](tools/api-diff/) | Node.js ≥ 22.18 | Compares two OpenAPI documents (files or git revisions) and reports breaking changes (OpenAPI 3.0–3.2). [Getting started](tools/api-diff/docs/getting-started.md). | `npx ./tools/api-diff main:spec.yaml spec.yaml` |
+| [`upgrade`](tools/upgrade/) | Java ≥ 21, .NET ≥ 8 | Upgrades OpenAPI 3.0 documents to 3.1, as a port of Scalar's upgrader that also keeps nullable `allOf` references nullable. One dependency-free file per language. | `make run TOOL=upgrade ARGS="$PWD/spec.yaml"` |
 
 ## Using the tools with `make`
 
@@ -77,11 +78,11 @@ make run TOOL=operation-ids ARGS="test/fixtures/simple-3.0.json --dry-run"
    run: install ; @uv run python -m my_tool $(ARGS)
    ```
 3. Add a `README.md` with these sections: **what it does**, **requirements** (runtime and version), **usage** (CLI and library, if any), **behaviour/rules**, and **development** (how to test).
-4. Add a CI workflow at `.github/workflows/<tool-name>.yml`. Copy [`operation-ids.yml`](.github/workflows/operation-ids.yml), change the `paths` filters and the toolchain setup step, and keep `make test` as the test command.
+4. Add a CI workflow at `.github/workflows/<tool-name>.yml`. Copy [`operation-ids.yml`](.github/workflows/operation-ids.yml), change the `paths` filters and the toolchain setup step, and keep `make test` as the test command. If the tests read the shared [`fixtures/`](fixtures/), add `'fixtures/**'` to the `paths` filters too.
 5. Add a row to the table above.
 
 ## Conventions
 
 - Keep tools independent. Never import code from another tool. If something really needs to be shared, copy it, or publish it as a package.
 - Keep dependencies to a minimum. Keep the library code separate from the CLI, so a tool can also be used as a library.
-- Put test fixtures inside the tool's own `test/` directory.
+- Put test fixtures inside the tool's own `test/` directory. The exception is [`fixtures/`](fixtures/) at the root: a shared set of OpenAPI documents that any tool may read as test input, and none writes to. A document whose expected output a tool pins belongs in that tool's `test/fixtures/`. See [`fixtures/README.md`](fixtures/README.md), and list your tool there if it reads them.

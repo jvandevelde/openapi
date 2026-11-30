@@ -1,0 +1,145 @@
+openapi: 3.0.1
+info:
+  title: allOf description fixture
+  version: "1.0.0"
+  description: >-
+    The OpenAPI 3.0 idiom for "reference a schema, but say something about THIS
+    use of it". `$ref` siblings are ignored in 3.0, so an author who wants to
+    attach a description to a referenced field has to wrap it:
+    `allOf: [{$ref: X}, {description: "..."}]`. It is extremely common and it is
+    not composition — there is one real type and one annotation.
+
+
+    EXPECTED: a property whose `allOf` is a single `$ref` plus annotation-only
+    branches renders as that `$ref` — its name links to the target, a cycle
+    badge appears if the target is recursive, and the annotation becomes the
+    row's own description. It must NOT render as `allOf (2)` with machine-named
+    `«allOf[0]»` / `«allOf[1]»` children, which buries the type one level down
+    and puts the author's sentence under a synthetic heading.
+
+
+    EXPECTED: genuine composition — two or more branches that each contribute
+    structure — keeps its branches visible. `MergedProfile` below is that case
+    and must not be collapsed.
+paths:
+  /accounts/{id}:
+    get:
+      operationId: getAccount
+      tags: [Accounts]
+      summary: Fetch an account.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+components:
+  schemas:
+    Account:
+      type: object
+      required: [id, billingAddress]
+      properties:
+        id:
+          type: string
+          format: uuid
+
+        # The idiom this fixture exists for: one $ref, one annotation.
+        billingAddress:
+          allOf:
+            - $ref: "#/components/schemas/Address"
+            - description: Where invoices are sent. Not the shipping address.
+
+        # Same idiom, annotation carrying more than prose.
+        shippingAddress:
+          allOf:
+            - $ref: "#/components/schemas/Address"
+            - description: Where goods are sent.
+              readOnly: true
+
+        # A single-branch allOf already collapses today — the control case.
+        primaryContact:
+          allOf:
+            - $ref: "#/components/schemas/Contact"
+
+        # Recursive through the idiom: the cycle badge must survive collapsing.
+        parentAccount:
+          allOf:
+            - $ref: "#/components/schemas/Account"
+            - description: The account this one rolls up into.
+
+        # Genuine composition. Two branches both contributing structure, so the
+        # branches stay visible.
+        profile:
+          $ref: "#/components/schemas/MergedProfile"
+
+    Address:
+      type: object
+      description: A postal address.
+      required: [line1, country]
+      properties:
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        country: { type: string, minLength: 2, maxLength: 2 }
+
+    Contact:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        phone: { type: string }
+
+    # Real composition: an identity plus preferences, neither one "the" type.
+    MergedProfile:
+      allOf:
+        - $ref: "#/components/schemas/Contact"
+        - type: object
+          description: Notification preferences layered over the contact.
+          properties:
+            locale: { type: string }
+            marketingOptIn: { type: boolean }
+
+    # EXPECTED: `email` is declared by both branches. Not an error — allOf is a
+    # conjunction, so both hold and the effective maxLength is 40, the narrower
+    # of the two. The tree shows the branches separately, so the repeat must be
+    # called out rather than left to read as a duplicate field.
+    NarrowedContact:
+      allOf:
+        - $ref: "#/components/schemas/Contact"
+        - type: object
+          properties:
+            email: { type: string, format: email, maxLength: 40 }
+
+    # EXPECTED: unsatisfiable, and said so in a document warning. `reference` is
+    # a string in one branch and an integer in the other; nothing validates
+    # against both. A merge that picks a winner hides this completely.
+    ContradictoryType:
+      allOf:
+        - type: object
+          properties:
+            reference: { type: string }
+        - type: object
+          properties:
+            reference: { type: integer }
+
+    # EXPECTED: unsatisfiable by range. minLength 8 and maxLength 4 both apply.
+    ContradictoryRange:
+      allOf:
+        - type: object
+          properties:
+            code: { type: string, minLength: 8 }
+        - type: object
+          properties:
+            code: { type: string, maxLength: 4 }
+
+    # EXPECTED: unsatisfiable by enum. The two sets share no value.
+    ContradictoryEnum:
+      allOf:
+        - type: object
+          properties:
+            state: { type: string, enum: [draft, open] }
+        - type: object
+          properties:
+            state: { type: string, enum: [closed, void] }

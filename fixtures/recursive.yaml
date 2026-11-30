@@ -1,0 +1,49 @@
+openapi: 3.0.1
+info: { title: Recursive fixture, version: "1.0.0" }
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+paths:
+  /nodes/{nodeId}:
+    get:
+      operationId: getNode
+      tags: [Nodes]
+      summary: Retrieve a node
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The node.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+components:
+  schemas:
+    Node:
+      type: object
+      description: A tree node. <code>children</code> makes this directly recursive.
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, nullable: true }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/Node' }
+        owner: { $ref: '#/components/schemas/Owner' }
+        leaf: { $ref: '#/components/schemas/Leaf' }
+    Owner:
+      type: object
+      description: Indirect cycle — Owner refers back to Node.
+      required: [name]
+      properties:
+        name: { type: string }
+        rootNode: { $ref: '#/components/schemas/Node' }
+        leaf: { $ref: '#/components/schemas/Leaf' }
+    Leaf:
+      type: object
+      description: Reachable from two paths — must intern exactly once.
+      properties:
+        value: { type: integer }

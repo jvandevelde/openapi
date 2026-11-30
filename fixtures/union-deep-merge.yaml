@@ -1,0 +1,235 @@
+openapi: 3.0.1
+info:
+  title: Merging through nested unions
+  version: 1.0.0
+  description: >
+    Two positions where the union analysis has to look *through* something
+    before it can merge, and where giving up is silent.
+
+    `union-composed.yaml` proves hoisting sees through `allOf`. Nothing proved
+    it sees through a **nested union**, and nothing proved a variant whose
+    `allOf` carries a union keeps that union. Both failures render as a correct
+    looking page with fields missing from it, which is why they need a document
+    of their own.
+
+    Expect on Signal: `emittedAt` and `source` hoisted above the tabs, found by
+    intersecting the two leaves of the Telemetry branch with Heartbeat — no
+    branch of Signal declares them directly.
+
+    Expect on Delivery: the `digital` tab shows the merged base and its own
+    fields *and* a nested union block for the target. The union sits in a third
+    `allOf` branch, so merging the variant must not swallow it.
+paths:
+  /signals:
+    post:
+      operationId: emitSignal
+      tags: [Signals]
+      summary: Emit a signal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Dispatch' }
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Delivery' }
+
+components:
+  schemas:
+
+    Dispatch:
+      description: >
+        Holds both unions as ordinary fields, so each one is reached as a
+        *nested* position rather than as the subject of its own page. The block
+        a field opens into lines up with that field's name, like every other
+        thing drawn under a row.
+      type: object
+      required: [signal]
+      properties:
+        signal:
+          description: What was observed. The prose sits on the position, not on Signal.
+          allOf:
+            - $ref: '#/components/schemas/Signal'
+        delivery:
+          description: How the acknowledgement goes back.
+          allOf:
+            - $ref: '#/components/schemas/Delivery'
+
+    Signal:
+      description: >
+        Undiscriminated outer union. Its first branch is itself a union, so the
+        fields every *leaf* shares are only reachable by intersecting through
+        it.
+      oneOf:
+        - $ref: '#/components/schemas/Telemetry'
+        - $ref: '#/components/schemas/Heartbeat'
+
+    Telemetry:
+      description: >
+        The nested union. Declares no properties of its own — everything it
+        contributes to the outer hoist comes from the two leaves agreeing.
+      oneOf:
+        - $ref: '#/components/schemas/TelemetryGauge'
+        - $ref: '#/components/schemas/TelemetryCounter'
+      discriminator:
+        propertyName: metric
+        mapping:
+          gauge: '#/components/schemas/TelemetryGauge'
+          counter: '#/components/schemas/TelemetryCounter'
+
+    TelemetryGauge:
+      type: object
+      required: [emittedAt, source, metric, value]
+      properties:
+        emittedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+        metric:
+          type: string
+          enum: [gauge]
+        value:
+          type: number
+
+    TelemetryCounter:
+      type: object
+      required: [emittedAt, source, metric, increment]
+      properties:
+        emittedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+        metric:
+          type: string
+          enum: [counter]
+        increment:
+          type: integer
+          minimum: 1
+
+    Heartbeat:
+      description: >
+        The flat branch. `emittedAt` and `source` are declared identically here,
+        so the intersection across every leaf is exactly those two.
+      type: object
+      required: [emittedAt, source]
+      properties:
+        emittedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+        sequence:
+          type: integer
+
+    Delivery:
+      description: >
+        Discriminated on `channel`; one variant composes a union.
+
+        Also the prose half of the hoist. `attempts` carries its description
+        through the annotation idiom and inherits it identically from
+        DeliveryBase, so the hoisted row keeps that sentence. `receipt` is the
+        same shape in both variants and documented *differently* in each, so the
+        hoisted row must show no prose at all — a wrapper's `description` is
+        undefined under the idiom, which made two disagreeing sentences compare
+        equal and put the first variant's wording on the shared row (§4.5).
+      oneOf:
+        - $ref: '#/components/schemas/PostalDelivery'
+        - $ref: '#/components/schemas/DigitalDelivery'
+      discriminator:
+        propertyName: channel
+        mapping:
+          postal: '#/components/schemas/PostalDelivery'
+          digital: '#/components/schemas/DigitalDelivery'
+
+    DeliveryBase:
+      type: object
+      required: [id, channel]
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+        attempts:
+          allOf:
+            - $ref: '#/components/schemas/AttemptCount'
+            - description: How many times delivery has been tried.
+
+    AttemptCount:
+      type: integer
+      minimum: 0
+
+    Receipt:
+      type: object
+      required: [reference]
+      properties:
+        reference:
+          type: string
+        capturedAt:
+          type: string
+          format: date-time
+
+    PostalDelivery:
+      allOf:
+        - $ref: '#/components/schemas/DeliveryBase'
+        - type: object
+          required: [postalAddress]
+          properties:
+            channel:
+              type: string
+              enum: [postal]
+            postalAddress:
+              type: string
+            receipt:
+              allOf:
+                - $ref: '#/components/schemas/Receipt'
+                - description: Signed by the recipient at the door.
+
+    DigitalDelivery:
+      description: >
+        Composed like PostalDelivery, plus a third branch that is a union. The
+        variant body merges the first two and must still render the third as a
+        union block rather than dropping it.
+      allOf:
+        - $ref: '#/components/schemas/DeliveryBase'
+        - type: object
+          required: [confirmationRequired]
+          properties:
+            channel:
+              type: string
+              enum: [digital]
+            confirmationRequired:
+              type: boolean
+            receipt:
+              allOf:
+                - $ref: '#/components/schemas/Receipt'
+                - description: The provider's delivery-confirmation payload.
+        - oneOf:
+            - $ref: '#/components/schemas/EmailTarget'
+            - $ref: '#/components/schemas/WebhookTarget'
+
+    EmailTarget:
+      type: object
+      required: [toAddress]
+      properties:
+        toAddress:
+          type: string
+          format: email
+        replyTo:
+          type: string
+          format: email
+
+    WebhookTarget:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+        secret:
+          type: string

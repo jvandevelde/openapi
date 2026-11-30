@@ -1,0 +1,269 @@
+openapi: 3.0.1
+info: { title: Deep example-generation regression fixture, version: "1.0.0" }
+# Regression fixture for I9's depth cap (spec.md §8): a NON-cyclic chain 50
+# schemas deep. MaxExampleDepth is 4, so the example generator must truncate
+# with a {"…": "truncated at depth 4"} sentinel well before reaching the
+# bottom, proving termination on a deep input as distinct from a cyclic one
+# (see recursive.yaml/tests/harness/fixtures/rich-description.yaml for that).
+paths:
+  /items:
+    get:
+      operationId: getItem
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/L0' }
+components:
+  schemas:
+    L0:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L1' }
+    L1:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L2' }
+    L2:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L3' }
+    L3:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L4' }
+    L4:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L5' }
+    L5:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L6' }
+    L6:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L7' }
+    L7:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L8' }
+    L8:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L9' }
+    L9:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L10' }
+    L10:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L11' }
+    L11:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L12' }
+    L12:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L13' }
+    L13:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L14' }
+    L14:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L15' }
+    L15:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L16' }
+    L16:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L17' }
+    L17:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L18' }
+    L18:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L19' }
+    L19:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L20' }
+    L20:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L21' }
+    L21:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L22' }
+    L22:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L23' }
+    L23:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L24' }
+    L24:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L25' }
+    L25:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L26' }
+    L26:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L27' }
+    L27:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L28' }
+    L28:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L29' }
+    L29:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L30' }
+    L30:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L31' }
+    L31:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L32' }
+    L32:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L33' }
+    L33:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L34' }
+    L34:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L35' }
+    L35:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L36' }
+    L36:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L37' }
+    L37:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L38' }
+    L38:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L39' }
+    L39:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L40' }
+    L40:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L41' }
+    L41:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L42' }
+    L42:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L43' }
+    L43:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L44' }
+    L44:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L45' }
+    L45:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L46' }
+    L46:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L47' }
+    L47:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L48' }
+    L48:
+      type: object
+      required: [next]
+      properties:
+        next: { $ref: '#/components/schemas/L49' }
+    L49:
+      type: object
+      required: [next]
+      properties:
+        next: { type: string }

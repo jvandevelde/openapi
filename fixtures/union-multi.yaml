@@ -1,0 +1,152 @@
+openapi: 3.0.1
+info:
+  title: Multiple independent unions
+  version: 1.0.0
+  description: >
+    One schema carrying three unions side by side, each with its own
+    discriminator (or none).
+
+    This is the small, readable version of `ComplianceCase` in
+    enterprise-1000-schemas.yaml, which does the same thing with 25- and
+    15-variant unions buried among 1000 schemas.
+
+    Expect three separate union blocks on Assessment, three separate variant
+    selectors in the Example tab, and — the point of the fixture — changing one
+    to leave the other two exactly where they were. Variant choices are per
+    union node and are never crossed.
+paths:
+  /assessments:
+    post:
+      operationId: createAssessment
+      tags: [Assessments]
+      summary: File an assessment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Assessment' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assessment' }
+
+components:
+  schemas:
+
+    Assessment:
+      type: object
+      required: [id, check, risk]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        check:
+          $ref: '#/components/schemas/CheckType'
+        risk:
+          $ref: '#/components/schemas/RiskType'
+        contact:
+          $ref: '#/components/schemas/ContactMethod'
+
+    CheckType:
+      description: Discriminated on `checkKind`.
+      oneOf:
+        - $ref: '#/components/schemas/IdentityCheck'
+        - $ref: '#/components/schemas/CreditCheck'
+        - $ref: '#/components/schemas/SanctionsCheck'
+      discriminator:
+        propertyName: checkKind
+        mapping:
+          identity: '#/components/schemas/IdentityCheck'
+          credit: '#/components/schemas/CreditCheck'
+          sanctions: '#/components/schemas/SanctionsCheck'
+
+    IdentityCheck:
+      type: object
+      required: [checkKind, documentType]
+      properties:
+        checkKind: { type: string, enum: [identity] }
+        reference: { type: string, format: uuid }
+        documentType: { type: string, enum: [passport, driving_licence, id_card] }
+
+    CreditCheck:
+      type: object
+      required: [checkKind, bureau]
+      properties:
+        checkKind: { type: string, enum: [credit] }
+        reference: { type: string, format: uuid }
+        bureau: { type: string }
+
+    SanctionsCheck:
+      type: object
+      required: [checkKind, listNames]
+      properties:
+        checkKind: { type: string, enum: [sanctions] }
+        reference: { type: string, format: uuid }
+        listNames:
+          type: array
+          items: { type: string }
+
+    RiskType:
+      description: >
+        A second discriminated union on a *different* property name, so the two
+        blocks cannot be confused for one another.
+      oneOf:
+        - $ref: '#/components/schemas/CreditRisk'
+        - $ref: '#/components/schemas/CyberRisk'
+        - $ref: '#/components/schemas/OperationalRisk'
+      discriminator:
+        propertyName: riskKind
+        mapping:
+          credit: '#/components/schemas/CreditRisk'
+          cyber: '#/components/schemas/CyberRisk'
+          operational: '#/components/schemas/OperationalRisk'
+
+    CreditRisk:
+      type: object
+      required: [riskKind, exposure]
+      properties:
+        riskKind: { type: string, enum: [credit] }
+        severity: { type: string, enum: [low, medium, high] }
+        exposure: { type: number }
+
+    CyberRisk:
+      type: object
+      required: [riskKind, vector]
+      properties:
+        riskKind: { type: string, enum: [cyber] }
+        severity: { type: string, enum: [low, medium, high] }
+        vector: { type: string }
+
+    OperationalRisk:
+      type: object
+      required: [riskKind, process]
+      properties:
+        riskKind: { type: string, enum: [operational] }
+        severity: { type: string, enum: [low, medium, high] }
+        process: { type: string }
+
+    ContactMethod:
+      description: >
+        A third union, undiscriminated, so the same schema shows both tab
+        labelling styles at once — wire values above, derived
+        "identified by" hints here.
+      anyOf:
+        - $ref: '#/components/schemas/EmailContact'
+        - $ref: '#/components/schemas/PhoneContact'
+
+    EmailContact:
+      type: object
+      required: [address]
+      properties:
+        address: { type: string, format: email }
+
+    PhoneContact:
+      type: object
+      required: [number]
+      properties:
+        number: { type: string }
+        countryCode: { type: string }

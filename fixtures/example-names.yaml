@@ -1,0 +1,155 @@
+openapi: 3.0.1
+info:
+  title: Generated scalars read the property name, and hold still
+  version: 1.0.0
+  description: >
+    Most scalars in real documents are `type: string` or `type: number` and
+    nothing more. Until ADR 0049 every one of them came out as `"string"` or
+    `0`, and every `format: uuid` as the same UUID — so `customerId`,
+    `orderId` and `id` in one payload were identical, which no API returns.
+
+    The generator now reads the property name (and, for `name` itself, the
+    parent's), and draws each value from the payload path. Read `Order` on the
+    Example tab. `EXPECTED` in each description is what the generator must
+    emit; tier 1 asserts each one.
+
+paths:
+  /orders:
+    post:
+      operationId: placeOrder
+      tags: [Orders]
+      summary: Place an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+
+components:
+  schemas:
+
+    Order:
+      type: object
+      description: >
+        One property per rule, with no examples anywhere. Required only keeps
+        `id` and `customer`; switching it on must not change their values.
+      required: [id, customer]
+      properties:
+
+        # --- identity, and variation by position --------------------------
+        id:
+          type: string
+          format: uuid
+          description: EXPECTED a v4 UUID.
+        orderId:
+          type: string
+          format: uuid
+          description: EXPECTED a v4 UUID, different from `id` — the position decides.
+        invoiceNumber:
+          type: string
+          description: EXPECTED "INV-2026-" and four digits.
+        legacyId:
+          type: integer
+          description: EXPECTED an integer — an `id` is not a UUID when the type says so.
+
+        # --- people and places, through the parent ------------------------
+        customer:
+          $ref: '#/components/schemas/Customer'
+        shippingAddress:
+          $ref: '#/components/schemas/Address'
+
+        # --- money, time, quantities --------------------------------------
+        currency:
+          type: string
+          description: EXPECTED an ISO 4217 code.
+        totalAmount:
+          type: number
+          description: EXPECTED a positive amount.
+        createdAt:
+          type: string
+          description: EXPECTED an ISO 8601 date-time, with no `format` declared.
+        quantity:
+          type: integer
+          description: EXPECTED a positive integer.
+        discountPercent:
+          type: number
+          maximum: 10
+          description: >
+            EXPECTED at most 10. The name suggests values above it; the
+            constraint wins (ADR 0048).
+
+        # --- booleans -----------------------------------------------------
+        isDeleted:
+          type: boolean
+          description: EXPECTED false.
+        giftWrapEnabled:
+          type: boolean
+          description: EXPECTED true.
+
+        # --- what a name cannot override ----------------------------------
+        email:
+          type: string
+          format: uuid
+          description: >
+            EXPECTED a UUID, not an address. The format is a declaration; the
+            name is a guess.
+        country:
+          type: string
+          pattern: '^[a-z]{3}$'
+          description: >
+            EXPECTED three lowercase letters. The name suggests "US"; the
+            pattern rejects it.
+        note:
+          type: string
+          maxLength: 5
+          description: EXPECTED at most five characters — a sentence does not fit.
+
+        # --- nothing to go on ---------------------------------------------
+        widgetFlavour:
+          type: string
+          description: >
+            EXPECTED "widget-flavour-" and three digits. No rule knows this
+            name, so the placeholder says which field it is.
+        tags:
+          type: array
+          items: { type: string }
+          description: EXPECTED one string, read as the singular `tag`.
+
+    Customer:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          description: EXPECTED a first and last name — the parent is a person.
+        email:
+          type: string
+          description: EXPECTED an address at example.com, with no `format` declared.
+        phone:
+          type: string
+          description: EXPECTED a 555-01xx number.
+        id:
+          type: string
+          description: EXPECTED a UUID, different from `Order.id`.
+
+    Address:
+      type: object
+      properties:
+        line1:
+          type: string
+          description: EXPECTED a street address.
+        city:
+          type: string
+          description: EXPECTED a city.
+        postalCode:
+          type: string
+          description: EXPECTED a postal code.
+        country:
+          type: string
+          description: EXPECTED an ISO 3166 alpha-2 code.

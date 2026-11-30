@@ -1,0 +1,61 @@
+openapi: 3.0.1
+info: { title: Union depth boundary regression fixture, version: "1.0.0" }
+# Regression fixture for a real bug: a union whose OWN variant body lands
+# exactly at the client's depth floor (clientExpandDepth, default 2)
+# rendered as a bare, un-clickable <div class="stub"> — installExpansionListener
+# only wires up HTMLDetailsElement `toggle` events (tree.ts), so this dead end
+# had no way to ever load, the same class of bug as the earlier "N more
+# fields" dead end (spec.md §10.5) but in renderVariantBody instead of
+# renderProps. Found via a real 1000-schema spec:
+# #/schemas/dashboard-list/properties/items/items/properties/fieldType just
+# showed "3 fields · load" forever, unclickable.
+#
+# Two object hops (Root -> Middle) land Kind's own variant body exactly at
+# depth 0 under the default budget: Root renders at depth 2, Middle's
+# content at depth 1, Kind's (the union) content at depth 0 — the boundary
+# where renderVariantBody used to stub out permanently instead of stubbing
+# out CLICKABLY.
+paths:
+  /x:
+    get:
+      operationId: getX
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Root' }
+components:
+  schemas:
+    Root:
+      type: object
+      properties:
+        outer: { $ref: '#/components/schemas/Middle' }
+    Middle:
+      type: object
+      properties:
+        kind: { $ref: '#/components/schemas/Kind' }
+    Kind:
+      description: Discriminated union whose variant body lands at the depth floor.
+      oneOf:
+        - $ref: '#/components/schemas/KindA'
+        - $ref: '#/components/schemas/KindB'
+      discriminator:
+        propertyName: type
+        mapping:
+          a: '#/components/schemas/KindA'
+          b: '#/components/schemas/KindB'
+    KindA:
+      type: object
+      required: [id, type, value]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [a] }
+        value: { type: string }
+    KindB:
+      type: object
+      required: [id, type, count]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [b] }
+        count: { type: integer }

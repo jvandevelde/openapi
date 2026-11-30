@@ -1,0 +1,192 @@
+openapi: 3.0.1
+info:
+  title: Declared examples, and what they beat
+  version: 1.0.0
+  description: >
+    Every place a document can declare an `example`, and the order in which the
+    generator prefers them.
+
+    The precedence is `example` → `default` → `enum[0]` → format-derived →
+    type-derived, and it is checked *before* any structural handling — so an
+    example on an object or an array replaces the whole subtree rather than
+    seeding it. Nothing anywhere else in the repo declares a property-level
+    example, so none of this had coverage.
+
+    Read `Order` on the Example tab. Every field is named after what it should
+    prove, and `EXPECTED` in each description is the value the generator must
+    emit.
+
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      tags: [Orders]
+      summary: Create an order
+      description: >
+        The request body carries a **media-type** example, which outranks
+        everything below it — the pane should badge itself `spec-declared
+        example` and emit this object verbatim without generating anything.
+
+        The response has no media-type example, so the same schema generates.
+        Comparing the two panes side by side is the point of this operation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+            example:
+              note: media-type example wins over every schema-level example below
+      responses:
+        '201':
+          description: Created. No media-type example here, so this pane generates.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+
+components:
+  schemas:
+
+    Order:
+      type: object
+      description: One property per precedence rule.
+      required: [beatsFormat]
+      properties:
+
+        # --- example versus each of the generic sources ------------------
+        beatsFormat:
+          type: string
+          format: uuid
+          example: ORD-2026-001
+          description: EXPECTED "ORD-2026-001" — not the generic uuid.
+
+        formatOnly:
+          type: string
+          format: uuid
+          description: >
+            EXPECTED a generated v4 uuid, drawn for this position (ADR 0049).
+            The control for the row above.
+
+        beatsDefault:
+          type: string
+          default: from-default
+          example: from-example
+          description: EXPECTED "from-example". `example` outranks `default`.
+
+        defaultOnly:
+          type: string
+          default: from-default
+          description: EXPECTED "from-default". Control.
+
+        beatsEnum:
+          type: string
+          enum: [draft, submitted, settled]
+          example: settled
+          description: >
+            EXPECTED "settled" — the third member, so it cannot be confused with
+            the `enum[0]` fallback.
+
+        enumOnly:
+          type: string
+          enum: [draft, submitted, settled]
+          description: EXPECTED "draft". Control.
+
+        # --- an example that is a legitimate null -------------------------
+        explicitNull:
+          type: string
+          nullable: true
+          example: null
+          description: >
+            EXPECTED null. The check is `example !== undefined`, so a declared
+            null is a value and must survive rather than falling through to the
+            "string" default. A precedence chain written with a truthiness test
+            gets this wrong.
+
+        # --- object-level: replaces the subtree, does not seed it ---------
+        objectExample:
+          type: object
+          example:
+            id: OBJ-1
+            nested: { deep: true }
+            list: [1, 2]
+          properties:
+            neverRendered:
+              type: string
+              description: >
+                EXPECTED absent from the payload. The example is taken at the
+                object level, so these properties are never walked.
+          description: >
+            EXPECTED the declared object verbatim, including its nested object
+            and array. This is also where the generator takes a document on
+            trust: nothing checks the example against the properties beside it,
+            and here they deliberately disagree.
+
+        # --- array-level, and the items-level control ---------------------
+        arrayExample:
+          type: array
+          example: [alpha, beta]
+          items: { type: string }
+          description: EXPECTED ["alpha","beta"] verbatim — items are not consulted.
+
+        arrayOfItemExample:
+          type: array
+          items:
+            type: string
+            example: per-item
+          description: >
+            EXPECTED ["per-item"] — one element, because the array itself has no
+            example and the generator emits a single sample item.
+
+        # --- $ref: the target's example, never a sibling ------------------
+        refSibling:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: >
+            Wrapped in `allOf` because a sibling of `$ref` is ignored in
+            OpenAPI 3.0 — see `refSiblingIgnored` below for the raw form.
+            EXPECTED Money's own example.
+
+        refSiblingIgnored:
+          $ref: '#/components/schemas/Money'
+          example: SIBLING-IGNORED
+          description: >
+            EXPECTED Money's example, NOT "SIBLING-IGNORED". A `$ref` with
+            siblings is a 3.0 no-op; the sibling looks like it should work,
+            which is exactly why it is pinned here. Note the description you are
+            reading is itself a sibling and is equally ignored.
+
+        money:
+          $ref: '#/components/schemas/Money'
+
+        # --- nothing declared at all --------------------------------------
+        plainNested:
+          $ref: '#/components/schemas/LineItem'
+
+    Money:
+      type: object
+      description: >
+        Carries an object-level example, so every reference to it emits this
+        object rather than walking `currency`/`minorUnits`.
+      example:
+        currency: GBP
+        minorUnits: 999
+      required: [currency, minorUnits]
+      properties:
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        minorUnits:
+          type: integer
+
+    LineItem:
+      type: object
+      description: >
+        No examples anywhere. The control for the whole fixture — everything
+        here is generated from `type` and `format`.
+      required: [sku]
+      properties:
+        sku:
+          type: string
+        quantity:
+          type: integer
+        unitPrice:
+          $ref: '#/components/schemas/Money'

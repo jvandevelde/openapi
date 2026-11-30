@@ -1,0 +1,44 @@
+openapi: 3.0.1
+info: { title: Union cycle fixture, version: "1.0.0" }
+servers: [{ url: https://api.example.com/v1, description: Production }]
+paths:
+  /nodes:
+    post:
+      operationId: submitNode
+      tags: [Nodes]
+      summary: Submit a node
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Expr' }
+      responses:
+        "202": { description: Accepted. }
+components:
+  schemas:
+    Expr:
+      description: >-
+        A union whose branches refer back to the union. A cycle guard that walks
+        only properties and items — not variants — will not terminate here.
+      oneOf:
+        - $ref: '#/components/schemas/Literal'
+        - $ref: '#/components/schemas/BinaryOp'
+      discriminator:
+        propertyName: kind
+        mapping:
+          literal: '#/components/schemas/Literal'
+          binary:  '#/components/schemas/BinaryOp'
+    Literal:
+      type: object
+      required: [kind, value]
+      properties:
+        kind:  { type: string, enum: [literal] }
+        value: { type: string }
+    BinaryOp:
+      type: object
+      required: [kind, left, right]
+      properties:
+        kind:  { type: string, enum: [binary] }
+        op:    { type: string, enum: [add, sub, mul, div] }
+        left:  { $ref: '#/components/schemas/Expr' }
+        right: { $ref: '#/components/schemas/Expr' }

@@ -1,0 +1,291 @@
+openapi: 3.0.3
+info:
+  title: schema-lab — $ref with siblings (3.0)
+  version: '1.0'
+  description: |
+    Every way we know of to attach `description` and/or `nullable` to a
+    referenced schema in OpenAPI 3.0, where keywords beside `$ref` are ignored.
+
+    Each property of `Account` is one pattern. `Account.x-lab` records, per
+    property, what the author *meant* (`intent`) and what a strict JSON Schema
+    reading actually does with `null` (`strict-null`) and with a valid instance
+    (`strict-valid`). A harness compares each library against those two columns.
+
+    Every property is `required`. Without that, generators mark every optional
+    property `?` and "nullable" cannot be told apart from "may be absent" — see
+    research/nullable-allof/README.md.
+
+# One valid and one invalid non-null instance per shape named in Account.x-lab.
+x-lab-samples:
+  address: { valid: { line1: 1 Main St, city: Ghent }, junk: {} }
+  status:  { valid: active, junk: bogus }
+  string:  { valid: a note, junk: 5 }
+  person:  { valid: { name: Ada, age: 36 }, junk: { name: 5 } }
+paths:
+  /account:
+    get:
+      operationId: getAccount
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+    put:
+      operationId: putAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Account'
+      responses:
+        '204':
+          description: stored
+components:
+  schemas:
+    Address:
+      type: object
+      required: [line1]
+      properties:
+        line1:
+          type: string
+        city:
+          type: string
+
+    Status:
+      type: string
+      enum: [active, inactive]
+
+    # Option 3: the component itself carries the nullability and description.
+    NullableAddress:
+      type: object
+      nullable: true
+      description: Address used for invoicing
+      required: [line1]
+      properties:
+        line1:
+          type: string
+        city:
+          type: string
+
+    # Option 3, enum form. `null` has to be listed in `enum` for 3.0.3's
+    # `nullable` to admit it. The values duplicate `Status` and can drift.
+    NullableStatus:
+      type: string
+      nullable: true
+      description: Current account status
+      enum: [active, inactive, null]
+
+    # Option 2's null branch, shared so any generator workaround lives in one
+    # place. `type` is only there to make `nullable` legal; `enum: [null]` is
+    # what restricts the branch to null, so one component serves both object
+    # and enum references.
+    NullValue:
+      type: object
+      nullable: true
+      enum: [null]
+
+    Account:
+      type: object
+      required:
+        - plainRef
+        - plainEnumRef
+        - directNullableString
+        - allOfDescOnly
+        - allOfSiblings
+        - allOfTypedSiblings
+        - allOfTwoItems
+        - allOfTwoItemsTyped
+        - redoclyAllOfInline
+        - oneOfNullBranch
+        - oneOfNullBranchNoEnum
+        - anyOfNullBranchNoEnum
+        - oneOfSharedNull
+        - componentNullable
+        - inlineCopy
+        - enumAllOfSiblings
+        - enumAllOfTwoItemsTyped
+        - enumOneOfNullBranch
+        - enumComponentNullable
+      properties:
+
+        # -- controls --------------------------------------------------------
+        plainRef:
+          $ref: '#/components/schemas/Address'
+        plainEnumRef:
+          $ref: '#/components/schemas/Status'
+        directNullableString:
+          type: string
+          nullable: true
+
+        # -- option 1: allOf wrapper -----------------------------------------
+        # Description only. The uncontroversial use of the wrapper.
+        allOfDescOnly:
+          description: Address used for invoicing
+          allOf:
+            - $ref: '#/components/schemas/Address'
+
+        # 1 (case A in the chat): siblings beside a single-item allOf.
+        # `nullable` without `type` is ignored, and null fails the $ref branch.
+        allOfSiblings:
+          description: Address used for invoicing
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+
+        # 1 + `type: object` at the top. `nullable` is now legal, but allOf
+        # still requires null to satisfy Address. Some generators synthesize
+        # an inline wrapper model instead of reusing Address. This is the form
+        # Redocly's `nullable-type-sibling` rule asks 1A to be rewritten into.
+        allOfTypedSiblings:
+          type: object
+          nullable: true
+          description: Address used for invoicing
+          allOf:
+            - $ref: '#/components/schemas/Address'
+
+        # 1 (case B in the chat): siblings in a second allOf item. Same
+        # validation as A; tooling tends to miss annotations buried here and
+        # may treat two items as real composition.
+        allOfTwoItems:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - description: Address used for invoicing
+              nullable: true
+
+        # 1B with a type on the siblings item, so `nullable` has something to
+        # attach to. That item now admits null, but the $ref item still does
+        # not, and allOf needs both.
+        allOfTwoItemsTyped:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              description: Address used for invoicing
+              nullable: true
+
+        # Redocly's "correct usage" example for `nullable-type-sibling`,
+        # verbatim: typed + nullable beside an allOf of inline typed branches.
+        # It passes the lint rule, but each branch is `type: object` without
+        # `nullable`, so null still fails allOf under a strict reading.
+        # https://redocly.com/docs/cli/rules/oas/nullable-type-sibling
+        redoclyAllOfInline:
+          type: object
+          nullable: true
+          allOf:
+            - type: object
+              properties:
+                name:
+                  type: string
+            - type: object
+              properties:
+                age:
+                  type: number
+
+        # -- option 2: explicit null branch ----------------------------------
+        oneOfNullBranch:
+          description: Address used for invoicing
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              nullable: true
+              enum: [null]
+
+        # 2 without `enum: [null]`: a valid Address matches both branches, so
+        # oneOf rejects it. Kept as a negative case.
+        oneOfNullBranchNoEnum:
+          description: Address used for invoicing
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              nullable: true
+
+        # 2 as anyOf without `enum: [null]`: everything passes, and Address is
+        # never enforced. Kept as a negative case.
+        anyOfNullBranchNoEnum:
+          description: Address used for invoicing
+          anyOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              nullable: true
+
+        # 2 with the null branch as a shared component.
+        oneOfSharedNull:
+          description: Address used for invoicing
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - $ref: '#/components/schemas/NullValue'
+
+        # -- option 3: shared parts on the component -------------------------
+        componentNullable:
+          $ref: '#/components/schemas/NullableAddress'
+
+        # -- option 4: inline copy -------------------------------------------
+        inlineCopy:
+          type: object
+          nullable: true
+          description: Address used for invoicing
+          required: [line1]
+          properties:
+            line1:
+              type: string
+            city:
+              type: string
+
+        # -- enums -----------------------------------------------------------
+        enumAllOfSiblings:
+          description: Current account status
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Status'
+
+        enumAllOfTwoItemsTyped:
+          allOf:
+            - $ref: '#/components/schemas/Status'
+            - type: string
+              description: Current account status
+              nullable: true
+
+        enumOneOfNullBranch:
+          description: Current account status
+          oneOf:
+            - $ref: '#/components/schemas/Status'
+            - type: string
+              nullable: true
+              enum: [null]
+
+        enumComponentNullable:
+          $ref: '#/components/schemas/NullableStatus'
+
+      # Expectations, keyed by property. Kept here rather than beside each
+      # property because an extension next to a bare $ref is itself a sibling.
+      #   pattern       chat option number and variant
+      #   shape         key into the document's x-lab-samples
+      #   intent        what the author meant: nullable | non-nullable
+      #   strict-null   does a strict 3.0.3 reading accept null?  accept | reject
+      #   strict-valid  does it accept the shape's `valid` sample?
+      #   strict-junk   does it accept the shape's `junk` sample, a non-null
+      #                 value that violates the shape?
+      # A pattern "works" for validation when strict-null matches intent,
+      # strict-valid is accept and strict-junk is reject.
+      x-lab:
+        plainRef:              { pattern: control,  shape: address, intent: non-nullable, strict-null: reject, strict-valid: accept, strict-junk: reject }
+        plainEnumRef:          { pattern: control,  shape: status, intent: non-nullable, strict-null: reject, strict-valid: accept, strict-junk: reject }
+        directNullableString:  { pattern: control,  shape: string, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        allOfDescOnly:         { pattern: '1',      shape: address, intent: non-nullable, strict-null: reject, strict-valid: accept, strict-junk: reject }
+        allOfSiblings:         { pattern: '1A',     shape: address, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        allOfTypedSiblings:    { pattern: '1-type', shape: address, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        allOfTwoItems:         { pattern: '1B',     shape: address, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        allOfTwoItemsTyped:    { pattern: 1B-typed, shape: address, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        redoclyAllOfInline:    { pattern: redocly,  shape: person, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        oneOfNullBranch:       { pattern: '2',     shape: address, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        oneOfNullBranchNoEnum: { pattern: 2-noenum-oneOf, shape: address, intent: nullable, strict-null: accept, strict-valid: reject, strict-junk: accept }
+        anyOfNullBranchNoEnum: { pattern: 2-noenum-anyOf, shape: address, intent: nullable, strict-null: accept, strict-valid: accept, strict-junk: accept }
+        oneOfSharedNull:       { pattern: 2-shared, shape: address, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        componentNullable:     { pattern: '3',      shape: address, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        inlineCopy:            { pattern: '4',      shape: address, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        enumAllOfSiblings:     { pattern: 1A-enum,  shape: status, intent: nullable,     strict-null: reject, strict-valid: accept, strict-junk: reject }
+        enumAllOfTwoItemsTyped: { pattern: 1B-typed-enum, shape: status, intent: nullable, strict-null: reject, strict-valid: accept, strict-junk: reject }
+        enumOneOfNullBranch:   { pattern: 2-enum,   shape: status, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }
+        enumComponentNullable: { pattern: 3-enum,   shape: status, intent: nullable,     strict-null: accept, strict-valid: accept, strict-junk: reject }

@@ -1,0 +1,54 @@
+openapi: 3.0.1
+info:
+  title: What the depth control collapses
+  version: "1.0.0"
+  description: >
+    One schema with every shape the depth control has to treat differently:
+    a list of scalars, a scalar, a list of objects and a nested object.
+
+    EXPECTED at depth 0: in the tree, `ids` is a leaf (its type says
+    everything) while `items` and `owner` open. In the example, `ids` and
+    `total` show values, `items` reads `[…]` and `owner` reads `{…}` — never
+    `null` for something the schema does not allow to be null — and the
+    footer counts the two collapsed branches once. Copy JSON takes the whole
+    payload regardless of depth. No other driven document has a list of
+    scalars in a component schema.
+paths:
+  /batches/{id}:
+    get:
+      operationId: getBatch
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Batch' }
+components:
+  schemas:
+    Batch:
+      type: object
+      required: [ids, total, items, owner]
+      properties:
+        ids:
+          type: array
+          items: { type: string, format: uuid }
+        total:
+          type: integer
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Item' }
+        owner:
+          $ref: '#/components/schemas/Owner'
+    Item:
+      type: object
+      properties:
+        sku: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+    Owner:
+      type: object
+      properties:
+        name: { type: string }

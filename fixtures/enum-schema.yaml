@@ -1,0 +1,47 @@
+openapi: 3.0.1
+# A component schema that IS an enum, rather than an object with an enum
+# property. Nothing in the driven set had one, which is why the schema page
+# rendered `enum a | b | c | +2 more — no properties to expand.`: the values
+# went through the one-line label form (capped by `enumPreview`) instead of the
+# chips every property row uses (capped by `enumChipCap`), so the same enum
+# showed a different number of values depending on which page you were on.
+#
+# Two schemas deliberately: one narrow enough to render whole, and one past
+# `presentation.enumChipCap` (8) so the `+N more` disclosure is exercised on a
+# schema page and not only on a property row.
+info: { title: Enum-as-a-schema fixture, version: "1.0.0" }
+paths:
+  /orders:
+    get:
+      operationId: listOrdersByState
+      parameters:
+        - name: state
+          in: query
+          description: Filter by lifecycle state.
+          schema: { $ref: '#/components/schemas/OrderState' }
+      responses:
+        "200":
+          description: Matching orders.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+components:
+  schemas:
+    OrderState:
+      type: string
+      description: Lifecycle state of an order.
+      default: draft
+      enum: [draft, submitted, approved, rejected, shipped]
+    CurrencyCode:
+      type: string
+      description: Settlement currency. Wider than the chip cap on purpose.
+      enum: [USD, CAD, EUR, GBP, CHF, SEK, NOK, DKK, AUD, NZD, JPY, SGD]
+    Order:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/OrderState' }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        # An inline enum on a property, for the row form beside the page form.
+        priority: { type: string, enum: [low, normal, high], default: normal }

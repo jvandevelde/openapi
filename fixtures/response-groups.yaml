@@ -1,0 +1,133 @@
+openapi: 3.0.3
+info:
+  title: Response groups fixture
+  version: "1.0.0"
+  description: >
+    Operations whose status codes share a response body, and ones that only
+    look as if they do. Grouping renders a shared body once under every code
+    that returns it (ux-review-2026-09-26, the response index). What counts as
+    "the same body" is strict, and each operation below pins one edge of it.
+paths:
+  /orders/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getOrder
+      summary: Four error codes, one body
+      description: >
+        400, 404 and 500 each `$ref` Error directly; 409 reaches it through a
+        `components/responses` entry. All four are one group. 200 and 304 are
+        alone — 304 because a response with no body is never grouped.
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        "304":
+          description: Not modified since the given ETag.
+        "400":
+          description: The id is malformed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        "404":
+          description: No order has this id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          description: Something failed on our side.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      operationId: deleteOrder
+      summary: Two bodiless codes stay apart
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          description: No order has this id.
+        "410":
+          description: Already deleted.
+  /orders:
+    post:
+      operationId: createOrder
+      summary: Same schema, different examples
+      description: >
+        201 and 202 both return Order but each shows its own example, so their
+        Example tabs differ and they are not grouped. 422 and 429 share an
+        inline schema through a YAML anchor — one object, so one group. 400
+        and 403 declare structurally identical inline schemas separately; two
+        declarations that can drift apart are not grouped.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: ord_1, status: created }
+        "202":
+          description: Accepted for asynchronous creation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: ord_2, status: pending }
+        "400":
+          description: The body is malformed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason: { type: string }
+        "403":
+          description: Not allowed to create orders.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason: { type: string }
+        "422":
+          description: The order fails validation.
+          content:
+            application/json:
+              schema: &violations
+                type: object
+                properties:
+                  violations:
+                    type: array
+                    items: { type: string }
+        "429":
+          description: Too many orders in a minute.
+          content:
+            application/json:
+              schema: *violations
+components:
+  responses:
+    Conflict:
+      description: The order changed since it was read.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Order:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [created, pending, shipped] }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

@@ -1,0 +1,84 @@
+openapi: 3.0.1
+info: { title: Operations fixture, version: "1.0.0" }
+servers:
+  - url: https://api.example.com/v2
+    description: Production
+  - url: https://sandbox.example.com/v2
+    description: Sandbox
+tags:
+  - { name: Widgets, description: Widget lifecycle. }
+  - { name: Reports }
+paths:
+  /widgets:
+    parameters:
+      - name: X-Tenant
+        in: header
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listWidgets
+      tags: [Widgets]
+      summary: List widgets
+      parameters:
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of widgets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Widget' }
+    post:
+      operationId: createWidget
+      tags: [Widgets]
+      summary: Create a widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Widget' }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Widget' }
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /widgets/{widgetId}:
+    delete:
+      operationId: deleteWidget
+      tags: [Widgets]
+      summary: Delete a widget
+      deprecated: true
+      parameters:
+        - { name: widgetId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted. }
+  /reports/summary:
+    get:
+      tags: [Reports]
+      summary: Untagged-style operation with no operationId
+      responses:
+        "200": { description: OK. }
+components:
+  schemas:
+    Widget:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        name: { type: string, maxLength: 64 }
+        size: { type: string, enum: [small, medium, large], default: medium }
+        retired: { type: boolean, deprecated: true }
+    Error:
+      type: object
+      required: [status, title]
+      properties:
+        status: { type: integer }
+        title: { type: string }

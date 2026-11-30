@@ -1,0 +1,57 @@
+openapi: 3.0.1
+info:
+  title: Resource groups behind a shared prefix
+  version: "1.0.0"
+  description: >
+    Every path starts `/api/v1/` or `/api/v2/`, the shape of an internal spec.
+    `Orders` holds eleven operations: four on `/api/v1/orders`, three on
+    `/api/v1/refunds`, and four on resources too small for a group of their
+    own. `Health` holds two.
+
+    EXPECTED at the default thresholds (a tag needs 10 operations to be grouped,
+    a group needs 3, ADR 0053): `Orders` has the sidebar sub-headings
+    `/api/v1/orders`, `/api/v1/refunds` and `Other`, in that order, with the four
+    stragglers under `Other`. The overview shows the same two resource chips,
+    then `Other` and one chip per straggler. `Health` has no sub-headings, and on
+    the overview lists its two operations rather than one chip reading `/api`.
+tags:
+  - name: Orders
+  - name: Health
+paths:
+  /api/v1/exports:
+    get: { operationId: listExports, tags: [Orders], responses: { "200": { description: ok } } }
+  /api/v1/exports/{id}:
+    get:
+      operationId: getExport
+      tags: [Orders]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: ok } }
+  /api/v1/orders:
+    get: { operationId: listOrders, tags: [Orders], responses: { "200": { description: ok } } }
+    post: { operationId: createOrder, tags: [Orders], responses: { "201": { description: created } } }
+  /api/v1/orders/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { operationId: getOrder, tags: [Orders], responses: { "200": { description: ok } } }
+    delete: { operationId: deleteOrder, tags: [Orders], responses: { "204": { description: gone } } }
+  /api/v1/refunds:
+    get: { operationId: listRefunds, tags: [Orders], responses: { "200": { description: ok } } }
+  /api/v1/refunds/{id}:
+    get:
+      operationId: getRefund
+      tags: [Orders]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: ok } }
+  /api/v1/refunds/{id}/approve:
+    post:
+      operationId: approveRefund
+      tags: [Orders]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: ok } }
+  /api/v1/stats:
+    get: { operationId: getStats, tags: [Orders], responses: { "200": { description: ok } } }
+  /api/v2/orders:
+    get: { operationId: listOrdersV2, tags: [Orders], responses: { "200": { description: ok } } }
+  /api/v1/health:
+    get: { operationId: getHealth, tags: [Health], responses: { "200": { description: ok } } }
+  /api/v1/health/ready:
+    get: { operationId: getReady, tags: [Health], responses: { "200": { description: ok } } }

@@ -1,0 +1,175 @@
+openapi: 3.0.1
+info:
+  title: One union type at many positions
+  version: 1.0.0
+  description: >
+    Every other union fixture reaches each union exactly once, so "a variant
+    choice governs the type everywhere" held by accident of the corpus rather
+    than by the code, and nothing exercised the two things that say so.
+
+
+    `PaymentMethod` is reached four times from one payload — `$.method`,
+    `$.refundTo`, `$.settlement.method` and `$.attempts[].method` — through a
+    property, a sibling property, a nested object and an array item. One choice
+    rewrites all four at once, which is the case the reuse marker and the
+    description panel exist for, and the case a reader has no way to spot from
+    the payload alone.
+
+
+    **Three of the four sit within the default depth and the fourth does not.**
+    That is the point of the array position, not an oversight: the control
+    reports positions the generator actually reached, so the count reads 3 at
+    depth 2 and 4 at depth 10. A control claiming "4 references" would be wrong
+    at the depth most readers are looking at.
+
+
+    `ContactMethod` is here to be the second row in the type list, and to be
+    undiscriminated — its branches are told apart by the required field unique
+    to each (§11.2), so it is the fixture that shows an "identified by" hint in
+    the Example tab's control rather than a wire value.
+
+paths:
+  /payment-orders:
+    post:
+      operationId: createPaymentOrder
+      tags: [Payments]
+      summary: Place a payment order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentOrder' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentOrder' }
+
+components:
+  schemas:
+
+    PaymentOrder:
+      type: object
+      description: >
+        Holds the same union type at four positions. Nothing about the type
+        changes between them; only the position does.
+      required: [id, method]
+      properties:
+        id:
+          type: string
+          format: uuid
+        # $.method — the obvious one.
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        # $.refundTo — a sibling of the same type. Two fields, one choice.
+        refundTo:
+          $ref: '#/components/schemas/PaymentMethod'
+        # $.settlement.method — one level down, still inside the default depth.
+        settlement:
+          $ref: '#/components/schemas/Settlement'
+        # $.attempts[].method — through an array, and deliberately below the
+        # default depth so the reported count moves with the depth control.
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attempt'
+        # The second union, so the type list has more than one row.
+        contact:
+          $ref: '#/components/schemas/ContactMethod'
+
+    Settlement:
+      type: object
+      required: [account]
+      properties:
+        account:
+          type: string
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+
+    Attempt:
+      type: object
+      required: [at]
+      properties:
+        at:
+          type: string
+          format: date-time
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+
+    PaymentMethod:
+      description: Discriminated on `kind`.
+      oneOf:
+        - $ref: '#/components/schemas/CardPayment'
+        - $ref: '#/components/schemas/BankPayment'
+        - $ref: '#/components/schemas/WalletPayment'
+      discriminator:
+        propertyName: kind
+        mapping:
+          card: '#/components/schemas/CardPayment'
+          bank: '#/components/schemas/BankPayment'
+          wallet: '#/components/schemas/WalletPayment'
+
+    CardPayment:
+      type: object
+      required: [kind, last4]
+      properties:
+        kind:
+          type: string
+          enum: [card]
+        last4:
+          type: string
+          example: '4242'
+        network:
+          type: string
+          enum: [visa, mastercard, amex]
+
+    BankPayment:
+      type: object
+      required: [kind, iban]
+      properties:
+        kind:
+          type: string
+          enum: [bank]
+        iban:
+          type: string
+          example: GB33BUKB20201555555555
+        sortCode:
+          type: string
+
+    WalletPayment:
+      type: object
+      required: [kind, walletId]
+      properties:
+        kind:
+          type: string
+          enum: [wallet]
+        walletId:
+          type: string
+        provider:
+          type: string
+
+    ContactMethod:
+      description: >
+        No discriminator. Each branch is identified by the required field the
+        other does not have.
+      oneOf:
+        - $ref: '#/components/schemas/EmailContact'
+        - $ref: '#/components/schemas/SmsContact'
+
+    EmailContact:
+      type: object
+      required: [address]
+      properties:
+        address:
+          type: string
+          format: email
+          example: user@example.com
+
+    SmsContact:
+      type: object
+      required: [msisdn]
+      properties:
+        msisdn:
+          type: string
+          example: '+441632960961'

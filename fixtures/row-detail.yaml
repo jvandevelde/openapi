@@ -1,0 +1,154 @@
+openapi: 3.0.1
+info:
+  title: What a property row reports
+  version: 1.0.0
+  description: >
+    A row in the Fields tree has one line to describe a property, and every
+    detail on it competes for the same width. This fixture is the set of cases
+    where the honest answer and the short answer pull apart.
+
+    The largest enum anywhere else in the repo has **ten** values — 423 of the
+    473 enums in `specs-in/` have exactly one, because they are discriminator
+    narrowings. So a wide enum had no coverage at all, and neither did a
+    property carrying an `example` (see `example-precedence.yaml` for what the
+    generator does with one; this is about what the *row* says).
+
+    Read `Field` on the Fields tab. Hover a truncated enum to get the whole set.
+
+paths:
+  /fields:
+    get:
+      operationId: listFields
+      tags: [Fields]
+      summary: List fields
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Field' }
+
+components:
+  schemas:
+
+    Field:
+      type: object
+      description: One property per row-detail rule.
+      properties:
+
+        # --- enum widths ---------------------------------------------------
+        oneValue:
+          type: string
+          enum: [fixed]
+          description: >
+            EXPECTED `enum fixed`. The overwhelmingly common shape — a
+            discriminator narrowed to a single literal. Nothing is hidden, so
+            nothing is counted.
+
+        threeValues:
+          type: string
+          enum: [draft, submitted, settled]
+          description: >
+            EXPECTED `enum draft | submitted | settled`. Exactly at the preview
+            limit, so still no count. The boundary case for the rule below.
+
+        fourValues:
+          type: string
+          enum: [draft, submitted, settled, void]
+          description: >
+            EXPECTED `enum draft | submitted | settled | +1 more`. One over the
+            limit is where counting starts.
+
+        manyValues:
+          type: string
+          description: >
+            EXPECTED `enum AD | AE | AF | +246 more`. A realistic country enum.
+            The label stays the same length as the four-value row above — the
+            cut is by value count, not characters — but the reader is told the
+            scale rather than being shown a bare `…`. The full set is in the
+            hover title and in the Schema tab.
+          enum:
+            [AD, AE, AF, AG, AI, AL, AM, AO, AQ, AR, AS, AT, AU, AW, AX, AZ, BA, BB, BD, BE, BF, BG, BH,
+             BI, BJ, BL, BM, BN, BO, BQ, BR, BS, BT, BV, BW, BY, BZ, CA, CC, CD, CF, CG, CH, CI, CK, CL,
+             CM, CN, CO, CR, CU, CV, CW, CX, CY, CZ, DE, DJ, DK, DM, DO, DZ, EC, EE, EG, EH, ER, ES, ET,
+             FI, FJ, FK, FM, FO, FR, GA, GB, GD, GE, GF, GG, GH, GI, GL, GM, GN, GP, GQ, GR, GS, GT, GU,
+             GW, GY, HK, HM, HN, HR, HT, HU, ID, IE, IL, IM, IN, IO, IQ, IR, IS, IT, JE, JM, JO, JP, KE,
+             KG, KH, KI, KM, KN, KP, KR, KW, KY, KZ, LA, LB, LC, LI, LK, LR, LS, LT, LU, LV, LY, MA, MC,
+             MD, ME, MF, MG, MH, MK, ML, MM, MN, MO, MP, MQ, MR, MS, MT, MU, MV, MW, MX, MY, MZ, NA, NC,
+             NE, NF, NG, NI, NL, NO, NP, NR, NU, NZ, OM, PA, PE, PF, PG, PH, PK, PL, PM, PN, PR, PS, PT,
+             PW, PY, QA, RE, RO, RS, RU, RW, SA, SB, SC, SD, SE, SG, SH, SI, SJ, SK, SL, SM, SN, SO, SR,
+             SS, ST, SV, SX, SY, SZ, TC, TD, TF, TG, TH, TJ, TK, TL, TM, TN, TO, TR, TT, TV, TW, TZ, UA,
+             UG, UM, US, UY, UZ, VA, VC, VE, VG, VI, VN, VU, WF, WS, YE, YT, ZA, ZM, ZW]
+
+        longValues:
+          type: string
+          enum:
+            - urn:example:namespace:extremely-long-identifier-alpha
+            - urn:example:namespace:extremely-long-identifier-beta
+            - urn:example:namespace:extremely-long-identifier-gamma
+            - urn:example:namespace:extremely-long-identifier-delta
+          description: >
+            The preview caps *values*, not characters, so three long ones are
+            still long. This is the case that has to wrap rather than push the
+            row sideways — check it at 375px, where a row that overflows is
+            clipped by the content column and simply disappears off the edge.
+
+        enumArray:
+          type: array
+          items:
+            type: string
+            enum: [red, amber, green, blue]
+          description: >
+            EXPECTED `enum red | amber | green | +1 more[]`. The enum is on the
+            items, and the row has to find it there — both for the label and
+            for the hover title.
+
+        # --- declared values on the row ------------------------------------
+        shortExample:
+          type: string
+          format: uuid
+          example: ORD-2026-001
+          description: >
+            EXPECTED `example: "ORD-2026-001"`. Short enough to spell out.
+
+        bothDefaultAndExample:
+          type: string
+          default: from-default
+          example: from-example
+          description: >
+            EXPECTED both, in that order. This is the row that used to lie:
+            it reported only the default while the Example tab emitted the
+            example.
+
+        objectExample:
+          type: object
+          example:
+            id: OBJ-1
+            nested: { deep: true, wider: still-going }
+            list: [1, 2, 3]
+          properties:
+            inner: { type: string }
+          description: >
+            EXPECTED the bare marker `example`, with no value. Past the preview
+            length the row says the example *exists* and stops — a whole object
+            pasted into the line is the width bug this rule exists to avoid.
+
+        longDefault:
+          type: string
+          default: an extremely long default value that will not fit on a single row
+          description: >
+            EXPECTED the bare marker `default`. Same rule, and `default` had the
+            same latent problem — it was simply never given a long value.
+
+        everything:
+          type: string
+          deprecated: true
+          nullable: true
+          minLength: 3
+          maxLength: 8
+          pattern: '^[a-z]+$'
+          default: abc
+          example: abcdef
+          description: >
+            All of it at once, to pin the ordering: flags first, then
+            constraints, then `default`, then `example`.

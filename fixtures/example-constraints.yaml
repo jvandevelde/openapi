@@ -1,0 +1,183 @@
+openapi: 3.0.1
+info:
+  title: Generated scalars satisfy their constraints
+  version: 1.0.0
+  description: >
+    A scalar with no `example`, `default` or `enum` is generated from its
+    `format` and `type` — and, until ADR 0048, nothing else. `minLength: 12`
+    still produced `"string"` and `minimum: 18` still produced `0`, so the
+    Copy JSON payload failed validation against the document it was copied
+    from, and nothing on the page said so.
+
+    Read `Constrained` on the Example tab. Every property is named after the
+    constraint it proves, and `EXPECTED` in each description is what the
+    generator must emit. Every value but the two named limits must validate
+    against its own schema.
+
+paths: {}
+
+components:
+  schemas:
+
+    Constrained:
+      type: object
+      description: One property per constraint. No examples anywhere.
+      properties:
+
+        # --- string length --------------------------------------------------
+        minLengthTwelve:
+          type: string
+          minLength: 12
+          description: EXPECTED at least 12 characters. The bare placeholder is 6.
+        maxLengthThree:
+          type: string
+          maxLength: 3
+          description: EXPECTED at most 3 characters.
+        maxLengthZero:
+          type: string
+          maxLength: 0
+          description: EXPECTED "" — the only string this allows.
+        exactLengthEight:
+          type: string
+          minLength: 8
+          maxLength: 8
+          description: EXPECTED exactly 8 characters.
+
+        # --- pattern --------------------------------------------------------
+        codePattern:
+          type: string
+          pattern: '^[A-Z]{3}-\d{4}$'
+          description: EXPECTED "ABC-1234" — classes, counted repeats, an escape.
+        phonePattern:
+          type: string
+          pattern: '^\+?[0-9]{10,15}$'
+          description: EXPECTED a match — an optional literal and a ranged repeat.
+        alternationPattern:
+          type: string
+          pattern: '^(draft|final)-v[0-9]+$'
+          description: EXPECTED "draft-v0" — the first alternative is taken.
+        unanchoredPattern:
+          type: string
+          pattern: 'INV'
+          description: >
+            EXPECTED a string containing "INV". An unanchored pattern is a
+            search, not a whole-string match.
+        patternWithLength:
+          type: string
+          pattern: '^[a-z]+$'
+          minLength: 5
+          description: >
+            EXPECTED at least five lowercase letters. The pattern alone would
+            give one, which `minLength` rejects.
+        patternAgreesWithFormat:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: EXPECTED the format's date — it already satisfies the pattern.
+        lookaheadPattern:
+          type: string
+          pattern: '^(?=.*[A-Z])(?=.*\d).{8,}$'
+          description: >
+            EXPECTED a string, and no match. Lookahead is outside the subset
+            the generator writes; it falls back to the plain value rather
+            than guessing. This is a named limit, not a pass.
+        invalidPattern:
+          type: string
+          pattern: '[unclosed'
+          description: >
+            EXPECTED a string, and no exception. The pattern is not a regular
+            expression, so it constrains nothing the generator can check.
+
+        # --- formats --------------------------------------------------------
+        time:
+          type: string
+          format: time
+          description: EXPECTED a time of day.
+        duration:
+          type: string
+          format: duration
+          description: EXPECTED an ISO 8601 duration.
+        hostname:
+          type: string
+          format: hostname
+          description: EXPECTED a hostname.
+        ipv4:
+          type: string
+          format: ipv4
+          description: EXPECTED a dotted quad.
+        ipv6:
+          type: string
+          format: ipv6
+          description: EXPECTED an IPv6 address.
+        uriReference:
+          type: string
+          format: uri-reference
+          description: EXPECTED a relative reference.
+        int64AsString:
+          type: string
+          format: int64
+          description: >
+            EXPECTED a string of digits. `format: int64` on a string is how APIs
+            send 64-bit integers past JavaScript's 53 bits; the old generator
+            emitted a number, which the schema rejects.
+        int64:
+          type: integer
+          format: int64
+          description: EXPECTED an integer.
+
+        # --- numeric bounds -------------------------------------------------
+        minimumEighteen:
+          type: integer
+          minimum: 18
+          description: EXPECTED 18.
+        exclusiveMinimumZero:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          description: EXPECTED 1.
+        maximumMinusFive:
+          type: integer
+          maximum: -5
+          description: EXPECTED -5.
+        exclusiveMaximumZero:
+          type: integer
+          maximum: 0
+          exclusiveMaximum: true
+          description: EXPECTED -1.
+        multipleOfSevenFromFifty:
+          type: integer
+          minimum: 50
+          multipleOf: 7
+          description: EXPECTED 56.
+        quarterFromOne:
+          type: number
+          minimum: 1
+          multipleOf: 0.25
+          description: EXPECTED 1.
+        centsAboveZero:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          multipleOf: 0.01
+          description: EXPECTED 0.01 — exactly, not 0.010000000000000002.
+        openInterval:
+          type: number
+          minimum: 0.5
+          maximum: 0.75
+          exclusiveMinimum: true
+          exclusiveMaximum: true
+          description: EXPECTED 0.625 — strictly between the bounds.
+
+        # --- contradictions -------------------------------------------------
+        impossibleRange:
+          type: integer
+          minimum: 10
+          maximum: 5
+          description: >
+            EXPECTED an integer, and no match. No value satisfies this; the
+            generator must still return one rather than loop or throw.
+        impossibleLength:
+          type: string
+          minLength: 5
+          maxLength: 2
+          description: EXPECTED a string, and no match. As above, for length.

@@ -1,0 +1,117 @@
+openapi: 3.0.1
+info:
+  title: Examples through the annotation idiom
+  version: 1.0.0
+  description: >
+    `$ref` siblings are ignored in OpenAPI 3.0, so an author who wants to give
+    one use of a referenced schema its own default or example writes it on an
+    `allOf` wrapper or in an annotation branch beside the `$ref`. The tree
+    already reads those (it marks the per-use default on an enum's chips); the
+    Example pane did not, and an `allOf` around a scalar `$ref` came out as
+    `{}` whatever it carried.
+
+    EXPECTED: the Example pane applies §8's precedence at the use site first —
+    this use's `example`, then this use's `default` — wherever the idiom puts
+    it: a branch, the wrapper, a nested wrapper, beside a `oneOf` null variant.
+    The nearer annotation wins (ADR 0035). With none, the wrapped type supplies
+    its own value, and a scalar conjunction is that scalar, never `{}`
+    (ADR 0054).
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      tags: [Orders]
+      summary: Create an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+
+components:
+  schemas:
+
+    Status:
+      type: string
+      enum: [draft, active, closed]
+
+    Code:
+      type: string
+      example: AB12
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: number }
+        currency: { type: string }
+
+    Order:
+      type: object
+      properties:
+
+        # A default in the annotation branch, with prose.
+        status:
+          allOf:
+            - $ref: '#/components/schemas/Status'
+            - default: active
+              description: Orders start active.
+
+        # A default on the wrapper.
+        reviewStatus:
+          default: closed
+          allOf:
+            - $ref: '#/components/schemas/Status'
+
+        # An example in the branch.
+        archiveStatus:
+          allOf:
+            - $ref: '#/components/schemas/Status'
+            - example: closed
+
+        # An object default on the wrapper replaces the generated object.
+        total:
+          default: { amount: 0, currency: USD }
+          allOf:
+            - $ref: '#/components/schemas/Money'
+
+        # The nullable back-reference idiom with a null default.
+        previousStatus:
+          nullable: true
+          default: null
+          allOf:
+            - $ref: '#/components/schemas/Status'
+
+        # A `oneOf` null variant with a default on the wrapper.
+        nextStatus:
+          default: draft
+          oneOf:
+            - $ref: '#/components/schemas/Status'
+            - nullable: true
+
+        # Nested wrappers: the outer example beats the inner default.
+        auditStatus:
+          example: closed
+          allOf:
+            - allOf:
+                - $ref: '#/components/schemas/Status'
+                - default: draft
+
+        # Nothing at the use site: the type's own example.
+        code:
+          allOf:
+            - $ref: '#/components/schemas/Code'
+            - description: The short code.
+
+        # Genuine composition of a scalar — two structural branches. It is
+        # still one string, never an object.
+        shortCode:
+          allOf:
+            - $ref: '#/components/schemas/Code'
+            - maxLength: 4

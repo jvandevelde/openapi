@@ -1,0 +1,122 @@
+openapi: 3.0.1
+info:
+  title: The 3.0 nullable idiom
+  version: 1.0.0
+  description: >
+    `$ref` siblings are ignored in OpenAPI 3.0, so a nullable reference has to
+    be spelled with a composition: `nullable: true` beside `allOf: [$ref]`, or a
+    `{nullable: true}` member next to the `$ref` in an `allOf`, `oneOf` or
+    `anyOf`. Under the 3.0.3 clarification none of these does what the author
+    meant — `nullable` needs a `type` in the same schema object — and strict
+    validators (Ajv, openapi-schema-validator) reject or ignore it. Code
+    generators read it as "or null", and so does every author who writes it.
+
+    EXPECTED: one structural branch plus `nullable` renders as the type it
+    wraps — label, link, cycle badge, prose — with `nullable` on the row and a
+    note that strict validators read it otherwise. `nullable: false` is the
+    default and constrains nothing, so it never blocks the collapse. Two
+    structural branches stay composition. A position that says both `true` and
+    `false` is reported, not resolved silently (ADR 0047).
+paths:
+  /nodes:
+    get:
+      operationId: listNodes
+      tags: [Nodes]
+      summary: List nodes
+      responses:
+        '200':
+          description: The nodes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+
+components:
+  schemas:
+
+    Address:
+      type: object
+      required: [line1]
+      properties:
+        line1: { type: string }
+        city: { type: string }
+
+    Email:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+
+    Phone:
+      type: object
+      required: [phone]
+      properties:
+        phone: { type: string }
+
+    Node:
+      type: object
+      required: [id, parent]
+      properties:
+        id: { type: string }
+
+        # `nullable` on the wrapper — the usual 3.0 nullable back-reference.
+        # The prose is on the wrapper too.
+        parent:
+          nullable: true
+          description: The parent node, or null at the root.
+          allOf:
+            - $ref: '#/components/schemas/Node'
+
+        # `nullable: true` inside an `allOf` member, beside the prose.
+        billing:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true
+              description: Where invoices go, or null to use the shipping address.
+
+        # `nullable: false` is the default. It must not stop the description
+        # reaching the row, and it must not mark the row nullable.
+        settings:
+          allOf:
+            - type: object
+              properties:
+                theme: { type: string }
+            - nullable: false
+              description: Display settings for this node.
+
+        # The null variant of a `oneOf`, with the prose on the wrapper.
+        shipping:
+          description: Where parcels go, or null for collection in store.
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true
+
+        # The same under `anyOf`, null member first and carrying the prose.
+        pickup:
+          anyOf:
+            - nullable: true
+              description: The collection point, if one was chosen.
+            - $ref: '#/components/schemas/Address'
+
+        # Two structural branches and a null variant. Still a union: there is
+        # no single type to collapse to.
+        contact:
+          oneOf:
+            - $ref: '#/components/schemas/Email'
+            - $ref: '#/components/schemas/Phone'
+            - nullable: true
+
+        # A member with a `type` is structural — both readings agree on what
+        # it means — so this is composition.
+        typed:
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - type: object
+              nullable: true
+
+        # The wrapper says no, the member says yes. The nearer one wins
+        # (ADR 0035) and the disagreement is a document warning.
+        disputed:
+          nullable: false
+          allOf:
+            - $ref: '#/components/schemas/Address'
+            - nullable: true

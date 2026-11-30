@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# The tool's build and checks, one subcommand per Makefile target:
+#
+#   scripts/steps.sh install   npm, Maven and NuGet dependencies
+#   scripts/steps.sh build     both CLIs
+#   scripts/steps.sh test      build, upgrade the corpus with both, check, codegen
+#   scripts/steps.sh run ...   one CLI: IMPL=java (the default) or IMPL=csharp
+#
+# Each step runs with the toolchain it needs: on the host by default (JDK 21 and
+# Maven, the .NET 10 SDK, Node 22), or one container per toolchain with
+# DOCKER=1, which is what scripts/docker.sh sets. SKIP_CODEGEN=1 skips the
+# openapi-generator step of `test`. Output lands in out/ (gitignored).
+set -euo pipefail
+
+TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$(cd "$TOOL/../.." && pwd)"
+cd "$TOOL"
+
+JAR=java/target/openapi-upgrade.jar
+DLL=csharp/publish/openapi-upgrade.dll
+FIXTURE=test/fixtures/nullable-refs.3.0.yaml
+GENERATOR_VERSION=7.27.0
+GENERATOR_JAR=.cache/openapi-generator-cli-$GENERATOR_VERSION.jar
+
+# with <java|dotnet|node> <command> [args...]: run a command in this directory
+# with that toolchain.
+if [ "${DOCKER:-0}" = 1 ]; then
+  # The whole repository is mounted so the corpus can read ../../fixtures.
+  # Dependency caches live under .cache/, so a container doesn't refetch them.
+  with() {
+    local image
+    case "$1" in
+      java) image=maven:3.9-eclipse-temurin-21 ;;
+      dotnet) image=mcr.microsoft.com/dotnet/sdk:10.0 ;;
+      node) image=node:22-alpine ;;
+    esac
+    shift
+    mkdir -p .cache/m2 .cache/nuget .cache/npm
+    local cache=/repo/tools/upgrade/.cache
+    docker run --rm ${STDIN:+-i} -v "$REPO":/repo -w /repo/tools/upgrade --user "$(id -u):$(id -g)" \
+      -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 -e MAVEN_ARGS="-Dmaven.repo.local=$cache/m2" \
+      -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES="$cache/nuget" \
+      -e npm_config_cache="$cache/npm" -e npm_config_update_notifier=false \
+      "$image" "$@"
+  }
+else
+  with() { shift; "$@"; }
+fi
+
+install_node() { with node sh -c 'cd test && npm ci --no-audit --no-fund'; }
+
+install() {
+  install_node
+  with java mvn -q -B -f java/pom.xml dependency:go-offline
+  with dotnet sh -c 'dotnet restore csharp/OpenApiUpgrade/OpenApiUpgrade.csproj -v q && dotnet restore csharp/OpenApiUpgrade.Cli/OpenApiUpgrade.Cli.csproj -v q'
+}
+
+build_java() { with java mvn -q -B -f java/pom.xml package; }
+
+build_csharp() {
+  # The library builds for net8.0 and net10.0; the CLI for net10.0.
+  with dotnet sh -c 'dotnet build csharp/OpenApiUpgrade/OpenApiUpgrade.csproj -c Release -v q -nologo \
+    && dotnet publish csharp/OpenApiUpgrade.Cli/OpenApiUpgrade.Cli.csproj -c Release -o csharp/publish -v q -nologo'
+}
+
+build() {
+  echo "== build java"
+  build_java
+  echo "== build csharp"
+  build_csharp
+}
+
+# True when an artifact is missing or older than any of the sources given.
+stale() { local artifact="$1"; shift; [ ! -f "$artifact" ] || [ -n "$(find "$@" -newer "$artifact" -print -quit)" ]; }
+
+run() {
+  case "${IMPL:-java}" in
+    java)
+      if stale "$JAR" java/pom.xml java/src; then build_java >&2; fi
+      STDIN=1 with java java -jar "$JAR" "$@" ;;
+    csharp)
+      if stale "$DLL" csharp/OpenApiUpgrade csharp/OpenApiUpgrade.Cli -name '*.cs' -o -name '*.csproj'; then build_csharp >&2; fi
+      STDIN=1 with dotnet dotnet "$DLL" "$@" ;;
+    *) echo "IMPL must be java or csharp, not '$IMPL'" >&2; exit 2 ;;
+  esac
+}
+
+test_() {
+  [ -d test/node_modules ] || install_node
+  build
+
+  echo "== corpus"
+  with node node test/verify.mjs corpus
+
+  echo "== upgrade the corpus with both CLIs"
+  rm -rf out/java out/csharp out/yaml
+  mkdir -p out/java out/csharp out/yaml
+  # One container per implementation; the loop is inside it.
+  with java sh -c 'set -e; for f in out/corpus/*.json; do n=$(basename "$f" .json);
+    java -jar '"$JAR"' -q -o "out/java/$n.json" --report "out/java/$n.report.json" "$f"; done
+    java -jar '"$JAR"' -q -o out/yaml/java.json '"$FIXTURE"
+  with dotnet sh -c 'set -e; for f in out/corpus/*.json; do n=$(basename "$f" .json);
+    dotnet '"$DLL"' -q -o "out/csharp/$n.json" --report "out/csharp/$n.report.json" "$f"; done
+    dotnet '"$DLL"' -q -o out/yaml/csharp.json '"$FIXTURE"
+
+  echo "== check"
+  with node node test/verify.mjs check
+  # The YAML readers: the fixture read as YAML must upgrade to what it does as JSON.
+  with node node -e '
+    const fs = require("fs"), read = (f) => JSON.stringify(JSON.parse(fs.readFileSync(f, "utf8")));
+    const want = read("out/java/tool~nullable-refs.3.0.json");
+    for (const impl of ["java", "csharp"]) {
+      if (read(`out/yaml/${impl}.json`) !== want) { console.log(`✗ ${impl}: YAML input upgrades differently from JSON`); process.exit(1); }
+    }
+    console.log("YAML input: both CLIs match their JSON-input output");'
+
+  [ "${SKIP_CODEGEN:-0}" = 1 ] && return 0
+
+  echo "== codegen (openapi-generator $GENERATOR_VERSION)"
+  if [ ! -f "$GENERATOR_JAR" ]; then
+    mkdir -p .cache
+    curl -sSfLo "$GENERATOR_JAR" "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/$GENERATOR_VERSION/openapi-generator-cli-$GENERATOR_VERSION.jar"
+  fi
+  rm -rf out/codegen
+  with java sh -c "set -e
+    gen() { java -jar $GENERATOR_JAR generate -g \"\$1\" -i \"\$2\" -o \"\$3\" --global-property models,modelDocs=false,modelTests=false \$4 > \"\$3.log\" 2>&1 || { echo \"generator failed: \$3\"; tail -20 \"\$3.log\"; exit 1; }; }
+    mkdir -p out/codegen
+    for src in ours scalar; do
+      spec=out/java/tool~nullable-refs.3.0.json; [ \$src = scalar ] && spec=out/scalar/tool~nullable-refs.3.0.json
+      gen java \"\$spec\" out/codegen/\$src-java ''
+      gen csharp \"\$spec\" out/codegen/\$src-csharp '--additional-properties nullableReferenceTypes=true'
+    done"
+  with node node test/codegen.mjs
+}
+
+step="${1:-}"
+[ $# -gt 0 ] && shift
+case "$step" in
+  install) install ;;
+  build) build ;;
+  test) test_ ;;
+  run) run "$@" ;;
+  *) echo "usage: scripts/steps.sh install|build|test|run [args...]" >&2; exit 2 ;;
+esac

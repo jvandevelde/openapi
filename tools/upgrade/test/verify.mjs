@@ -1,13 +1,13 @@
-// Two steps, run by ../run.sh around the two CLIs:
+// Two steps, run by ../scripts/steps.sh around the two CLIs:
 //
 //   node verify.mjs corpus   every 3.0 document we have → out/corpus/<name>.json
 //   node verify.mjs check    the CLIs' output in out/{java,csharp}/ against
 //                            each other, Scalar, a 3.1 validator, expect.json
 //
-// The corpus is this tool's fixture plus the explorer's fixtures and
-// schema-lab's specs: everything in the repository that is OpenAPI 3.0. It is
-// converted to JSON here, by js-yaml, so that both CLIs and Scalar read the
-// same bytes and a difference can only come from the upgrade.
+// The corpus is this tool's fixture plus the repository's shared fixtures/:
+// every OpenAPI 3.0 document either holds. It is converted to JSON here, by
+// js-yaml, so that both CLIs and Scalar read the same bytes and a difference
+// can only come from the upgrade.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ import { validate } from '@scalar/openapi-parser';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..');
-const REPO = path.resolve(TOOL, '..');
+const REPO = path.resolve(TOOL, '..', '..');
 const OUT = path.join(TOOL, 'out');
 const IMPLEMENTATIONS = ['java', 'csharp'];
 
@@ -34,9 +34,8 @@ else {
 
 function corpus() {
   const sources = [
-    ...list(path.join(TOOL, 'fixtures'), 'tool'),
-    ...list(path.join(REPO, 'fixtures'), 'explorer'),
-    ...list(path.join(REPO, 'schema-lab', 'specs'), 'schema-lab'),
+    ...list(path.join(HERE, 'fixtures'), 'tool'),
+    ...list(path.join(REPO, 'fixtures'), 'fixtures'),
   ];
   const dir = path.join(OUT, 'corpus');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -61,8 +60,8 @@ function corpus() {
   for (const line of skipped) console.log(`  skipped ${line}`);
 }
 
+// A missing directory is an error: a corpus that quietly shrinks still passes.
 function list(dir, prefix) {
-  if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
     .filter((f) => /\.(ya?ml|json)$/.test(f))
     .sort()

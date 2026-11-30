@@ -1,7 +1,6 @@
 # openapi-upgrade
 
-Upgrades OpenAPI 3.0 documents to 3.1, in C# and in Java. Not part of the
-explorer.
+Upgrades OpenAPI 3.0 documents to 3.1, in C# and in Java.
 
 It is a rule-for-rule port of Scalar's 3.0 → 3.1 upgrader
 (`upgradeFromThreeToThreeOne`, `@scalar/openapi-upgrader` 0.4.6) plus one rule
@@ -34,13 +33,26 @@ openapi-generator emits `@Nonnull Address` in Java and `Address` in C#, and Ajv
 refuses to compile the schema at all. A `type` on the wrapper
 (`{type: object, nullable: true, allOf: [$ref]}`) fails the same way: Scalar
 writes `type: [object, 'null']` beside the `allOf`, and the `$ref` still
-rejects `null`. The tables under [Verification](#verification) show this.
+rejects `null`. The tables under [Development](#development) show this.
 
 The `anyOf` form keeps one definition per referenced type. Java and C# reuse
 `Address` or `Status` and mark the property `@Nullable` or `?`; they don't
 generate a nested enum or a wrapper model.
 
-## Using it
+## Requirements
+
+| to | needs |
+|---|---|
+| use the Java file or CLI | Java 21+ (Maven 3.9 to build the CLI) |
+| use the C# file | .NET 8+ |
+| build the C# CLI | the .NET 10 SDK |
+| run the tests | all of the above, plus Node 22 |
+
+`scripts/docker.sh` runs every `make` target in containers instead (Maven/JDK
+21, the .NET 10 SDK and Node 22), so Docker is enough. See
+[Development](#development).
+
+## Usage
 
 Each implementation is **one file with no dependencies**, written to be copied
 into a project:
@@ -102,6 +114,17 @@ document your generator produces: a rule that stays at zero is one your house
 format doesn't need. Each `nullable-allof` rewrite is finished by Scalar's 1A
 rule, so it also counts under `nullable-allof-wrapper`.
 
+From the repo root, `make run` builds the CLI first if its sources have changed.
+`ARGS` paths are relative to `tools/upgrade/`:
+
+```bash
+make run TOOL=upgrade ARGS="-o $PWD/out.json --report $PWD/report.json $PWD/api.yaml"
+make run TOOL=upgrade IMPL=csharp ARGS="-o $PWD/out.json $PWD/api.yaml"
+```
+
+Or call a built CLI directly, from `tools/upgrade/`. Give it `-` as the input
+to read from stdin:
+
 ```bash
 java -jar java/target/openapi-upgrade.jar -o out.json --report report.json api.yaml
 ```
@@ -115,7 +138,9 @@ C# YAML reader resolves plain scalars by the YAML 1.2 core schema. It doesn't
 apply merge keys (`<<`), and an anchor that contains itself is an error,
 because it has no JSON form.
 
-## What the rule matches
+## Rules
+
+### What the nullable `allOf` rule matches
 
 Every 3.0 spelling of a nullable `allOf` becomes `anyOf: [X, {type: 'null'}]`:
 
@@ -146,19 +171,19 @@ Otherwise it moves into the non-null branch, `anyOf: [{type, allOf: [...]},
 | case | result |
 |---|---|
 | `nullable: false` in the member | annotations hoisted, `allOf: [X]` kept, not nullable |
-| annotation on both wrapper and member | the wrapper's wins, as in the explorer (`compose.ts`): prose on the position is about this use |
+| annotation on both wrapper and member | the wrapper's wins: prose on the position is about this use |
 | `nullable` on both, disagreeing | the wrapper's wins, with a `nullable-disputed` note |
 | several structural members, `nullable` on the wrapper | `anyOf: [{allOf: [...]}, {type: 'null'}]`, with markers folded into the wrapper |
 | several structural members, `nullable` only in a member | left alone. This is composition, and nothing says which member the marker qualifies. The marker gets a `nullable-ignored` note |
 | inside `example`, `default`, `enum`, `const` | left alone, by the same data-value guard Scalar uses |
 
-**One deliberate departure from the explorer:** a marker with a `type` (Redocly
-style: `{type: object, nullable: true}`) counts as the idiom. The explorer
-([ADR 0047](../decisions/0047-the-nullable-idiom-is-read-for-intent.md)) treats
-it as composition. Under the strict reading it isn't nullable, because the
-`$ref` member still rejects `null`. But the author wrote `nullable: true`, and
-the upgrader's job is to carry intent into a syntax that can finally express
-it. To exclude it, make `isMarker` / `IsMarker` reject a `type` key.
+**A marker with a `type` counts as the idiom.** That's the Redocly style,
+`{type: object, nullable: true}`. A strict reader treats it as composition,
+because the `$ref` member still rejects `null`, so the property isn't nullable.
+The explorer this tool came from reads it that way. But the author wrote
+`nullable: true`, and the upgrader's job is to carry intent into a syntax that
+can finally express it. To exclude it, make `isMarker` / `IsMarker` reject a
+`type` key.
 
 The rule applies wherever a schema appears: properties, list `items`,
 dictionary `additionalProperties`, components, parameter schemas and response
@@ -183,24 +208,26 @@ Two quirks are worth knowing:
 - A `nullable` beside a `type` that is already an array nests:
   `[[a, b], 'null']`. That can't arise from a valid 3.0 document.
 
-## Verification
+## Development
 
 ```bash
-./run.sh
+make test TOOL=upgrade          # from the repo root, with the toolchains installed
+tools/upgrade/scripts/docker.sh test   # the same, with only Docker
 ```
 
-Everything runs in containers: Maven/JDK 21, the .NET 10 SDK, and Node 22.
-`SKIP_CODEGEN=1` skips the openapi-generator step. The script checks these
-things:
+Both run [`scripts/steps.sh`](scripts/steps.sh). The Docker route runs each
+toolchain in its own container (Maven/JDK 21, the .NET 10 SDK and Node 22) and
+caches dependencies under `.cache/`. `SKIP_CODEGEN=1` skips the
+openapi-generator step. `make build` builds both CLIs without testing them.
+The test checks these things:
 
 1. **The C# and Java builds.** The C# library builds for `net8.0` and
    `net10.0`, and the Java one with `--release 21`. Both treat warnings as
    errors.
-2. **The corpus.** It is every OpenAPI 3.0 document in the repository: this
-   tool's fixture, the explorer's `fixtures/`, and `schema-lab/specs/`. That
-   came to 51 documents. Six were skipped: three that aren't 3.0, two recursive
-   YAML anchors with no JSON form, and one 3.1 spec. js-yaml converts each
-   document to JSON once, so every implementation reads the same bytes.
+2. **The corpus.** It is this tool's fixture plus every OpenAPI 3.0 document
+   in the repository's shared [`fixtures/`](../../fixtures/), 51 documents in
+   all. js-yaml converts each document to JSON once, so every implementation
+   reads the same bytes.
 3. **Java = C#.** Output, notes and rule counts must match exactly once parsed,
    key order included. The `nullable-allof` count must equal its notes.
 4. **Port = Scalar.** Every place our output differs from Scalar's must be at
@@ -212,7 +239,7 @@ things:
    source, but the parity check has not exercised them.
 5. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
    accepts Scalar's.
-6. **[`verify/expect.json`](verify/expect.json)** gives the fixture's exact
+6. **[`test/expect.json`](test/expect.json)** gives the fixture's exact
    output per property, the expected notes, and what a strict 2020-12 validator
    (Ajv) must accept: `null`, a valid instance, and an invalid one.
 7. **YAML input.** Both CLIs reading the fixture as YAML must produce what they
@@ -223,7 +250,7 @@ things:
    component, not a synthesized model.
 
 The fixture,
-[`fixtures/nullable-refs.3.0.yaml`](fixtures/nullable-refs.3.0.yaml), covers
+[`test/fixtures/nullable-refs.3.0.yaml`](test/fixtures/nullable-refs.3.0.yaml), covers
 each kind of thing a property can reference: an object, an enum, a list
 component and a dictionary component. Each comes plain, as 1B, as 1B with a
 typed member, as 1A, and as 1A with a typed wrapper. There are also inline
@@ -265,7 +292,7 @@ Results from the last run:
 | `mapTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | `@Nonnull Map<String, Address>` ✗ | `Dictionary<string, Address>` ✗ |
 
 "Won't compile" means Ajv refuses the schema: `"nullable" cannot be used
-without "type"`. `run.sh` regenerates both tables in `out/strict.md` and
+without "type"`. `make test` regenerates both tables in `out/strict.md` and
 `out/codegen/report.md`.
 
 **Nullable items and values aren't visible in the generated code.**
@@ -277,9 +304,10 @@ plain list. That is a limit of the generators, not of the upgrade.
 ## Layout
 
 ```
-fixtures/   the 3.0 fixture
-verify/     expect.json, verify.mjs (corpus, parity, strict validation), codegen.mjs
 java/       OpenApi31Upgrader.java (the copyable unit), Cli.java, pom.xml
 csharp/     OpenApiUpgrade/ (the copyable unit, as a library), OpenApiUpgrade.Cli/
-run.sh      build both, verify, codegen
+test/       fixtures/ (the 3.0 fixture), expect.json, verify.mjs (corpus, parity,
+            strict validation), codegen.mjs
+scripts/    steps.sh (build, verify, codegen), docker.sh (the same in containers)
+Makefile    install, build, test, run
 ```

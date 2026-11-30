@@ -5,7 +5,7 @@ info:
   description: |
     Every shape in which a 3.0 document marks a referenced schema nullable, for
     each kind of thing a property can reference: an object, an enum, a list
-    and a dictionary. `verify/expect.json` holds, per `Account` property, the
+    and a dictionary. `test/expect.json` holds, per `Account` property, the
     exact 3.1 output and what a strict 2020-12 validator must accept.
 
     The case this tool exists for is the two-item `allOf` (1B): the `$ref` in

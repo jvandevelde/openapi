@@ -1,5 +1,5 @@
 // Reads the Account model that openapi-generator wrote for each upgraded
-// fixture (ours and Scalar's; ../run.sh generates them) and checks what a Java
+// fixture (ours and Scalar's; ../scripts/steps.sh generates them) and checks what a Java
 // or C# client would actually get for each property: whether it is nullable,
 // and whether it is typed with the referenced component or with a model the
 // generator had to synthesize.

@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fillOperationIdsInText, CASES } from '../src/index.js';
+import { VERSION } from '../src/version.js';
 
 const USAGE = `Usage: openapi-operation-ids <input|-> [options]
 
@@ -17,6 +18,7 @@ Options:
       --check           Exit with code 1 if any operation is missing an operationId
   -q, --quiet           Do not print the summary or warnings to stderr
   -h, --help            Show this help
+  -v, --version         Print the version
 `;
 
 function fail(msg, code = 2) {
@@ -37,6 +39,7 @@ try {
       check: { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
       help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
     },
   });
 } catch (err) {
@@ -46,6 +49,10 @@ try {
 const { values: opts, positionals } = args;
 if (opts.help) {
   process.stdout.write(USAGE);
+  process.exit(0);
+}
+if (opts.version) {
+  process.stdout.write(`${VERSION}\n`);
   process.exit(0);
 }
 if (positionals.length !== 1) fail(`expected exactly one input file\n\n${USAGE}`);

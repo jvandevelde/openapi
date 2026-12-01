@@ -6,7 +6,7 @@ Each tool lives in its own directory under [`tools/`](tools/) and is fully self-
 
 | Tool | Language | What it does | Run |
 |---|---|---|---|
-| [`operation-ids`](tools/operation-ids/) | Node.js ≥ 20 | Fills in missing `operationId`s with short, deterministic, unique names (OpenAPI 3.0–3.2). | `npx ./tools/operation-ids spec.yaml` |
+| [`operation-ids`](tools/operation-ids/) | Node.js ≥ 20 | Fills in missing `operationId`s with short, deterministic, unique names (OpenAPI 3.0–3.2). Released as one file, `operation-ids.mjs`, runnable with `node` or `npx` ([releases](tools/operation-ids/README.md#releases)). | `npx ./tools/operation-ids spec.yaml` |
 | [`api-diff`](tools/api-diff/) | Node.js ≥ 22.18 | Compares two OpenAPI documents (files or git revisions) and reports breaking changes (OpenAPI 3.0–3.2). [Getting started](tools/api-diff/docs/getting-started.md). | `npx ./tools/api-diff main:spec.yaml spec.yaml` |
 | [`upgrade-3-1`](tools/upgrade-3-1/) | Java ≥ 21, .NET ≥ 8 | Upgrades OpenAPI 3.0 documents to 3.1, as a port of Scalar's upgrader that also keeps nullable `allOf` references nullable. One dependency-free file per language. | `make run TOOL=upgrade-3-1 ARGS="$PWD/spec.yaml"` |
 

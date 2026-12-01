@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,6 +13,7 @@ using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 // openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->
+// openapi-upgrade --version
 //
 // Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and together with
 // how often each rule fired, to --report as {rules, notes}. A document that is not 3.0.x is written back
@@ -27,6 +29,10 @@ for (var i = 0; i < args.Length; i++)
         case "--report": report = args[++i]; break;
         case "-q": case "--quiet": quiet = true; break;
         case "-h": case "--help": Usage(); return 0;
+        case "--version":
+            // <Version> in the project file.
+            Console.WriteLine(Assembly.GetEntryAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion);
+            return 0;
         default:
             if (input != null) { Usage(); return 2; }
             input = args[i];
@@ -71,7 +77,8 @@ if (!quiet)
 return 0;
 
 static void Usage() =>
-    Console.Error.WriteLine("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->");
+    Console.Error.WriteLine("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->\n"
+        + "       openapi-upgrade --version");
 
 /// <summary>
 /// YAML to JsonNode, resolving plain scalars by the YAML 1.2 core schema. Aliases are followed; an alias that

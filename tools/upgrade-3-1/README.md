@@ -55,7 +55,9 @@ generate a nested enum or a wrapper model.
 ## Usage
 
 Each implementation is **one file with no dependencies**, written to be copied
-into a project:
+into a project. Each [release](https://github.com/jvandevelde/openapi/releases)
+tagged `upgrade-3-1-v<version>` has both files and both CLIs, with checksums
+([docs/releasing.md](docs/releasing.md)):
 
 | | file | works on |
 |---|---|---|
@@ -120,6 +122,7 @@ From the repo root, `make run` builds the CLI first if its sources have changed.
 ```bash
 make run TOOL=upgrade-3-1 ARGS="-o $PWD/out.json --report $PWD/report.json $PWD/api.yaml"
 make run TOOL=upgrade-3-1 IMPL=csharp ARGS="-o $PWD/out.json $PWD/api.yaml"
+make run TOOL=upgrade-3-1 ARGS="--version"
 ```
 
 Or call a built CLI directly, from `tools/upgrade-3-1/`. Give it `-` as the input
@@ -218,7 +221,8 @@ tools/upgrade-3-1/scripts/docker.sh test   # the same, with only Docker
 Both run [`scripts/steps.sh`](scripts/steps.sh). The Docker route runs each
 toolchain in its own container (Maven/JDK 21, the .NET 10 SDK and Node 22) and
 caches dependencies under `.cache/`. `SKIP_CODEGEN=1` skips the
-openapi-generator step. `make build` builds both CLIs without testing them.
+openapi-generator step. `make build` builds both CLIs without testing them, and
+`make dist` builds the release files ([docs/releasing.md](docs/releasing.md)).
 The test checks these things:
 
 1. **The C# and Java builds.** The C# library builds for `net8.0` and
@@ -308,6 +312,7 @@ java/       OpenApi31Upgrader.java (the copyable unit), Cli.java, pom.xml
 csharp/     OpenApiUpgrade/ (the copyable unit, as a library), OpenApiUpgrade.Cli/
 test/       fixtures/ (the 3.0 fixture), expect.json, verify.mjs (corpus, parity,
             strict validation), codegen.mjs
-scripts/    steps.sh (build, verify, codegen), docker.sh (the same in containers)
-Makefile    install, build, test, run
+scripts/    steps.sh (build, verify, codegen, dist), docker.sh (the same in containers)
+docs/       releasing.md
+Makefile    install, build, test, run, dist
 ```

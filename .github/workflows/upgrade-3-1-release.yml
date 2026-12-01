@@ -1,0 +1,163 @@
+# Publishes an upgrade-3-1 release: the two single-file upgraders, both CLIs and
+# SHA256SUMS on a GitHub release tagged upgrade-3-1-v<version>
+# (see tools/upgrade-3-1/docs/releasing.md).
+#
+# Two ways to start it:
+#   - push the tag:   git tag upgrade-3-1-v0.1.0 && git push origin upgrade-3-1-v0.1.0
+#   - Actions → "upgrade-3-1 release" → Run workflow on main, with the version.
+#     This creates the tag on the commit it runs on, then publishes in the same
+#     run. (A tag pushed with the workflow's own token doesn't start workflows,
+#     so it can't publish twice.)
+#
+# Either way the version must equal tools/upgrade-3-1/java/pom.xml's (which the
+# tests keep equal to the C# CLI's), the tests must pass, and an existing tag or
+# release is never replaced.
+name: upgrade-3-1 release
+
+on:
+  push:
+    tags: ['upgrade-3-1-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, without the "v" (e.g. 0.1.0). Must match tools/upgrade-3-1/java/pom.xml.'
+        required: true
+        type: string
+
+permissions:
+  contents: write # to push the tag and create the release
+
+concurrency:
+  group: upgrade-3-1-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/upgrade-3-1
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: tools/upgrade-3-1/java/pom.xml
+      # The library builds for net8.0 and net10.0; the 10 SDK builds both.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/upgrade-3-1/test/package-lock.json
+
+      - name: Work out and check the version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$REF" != refs/heads/main ]; then
+              echo "::error::Run the release from main (this run is on $REF)."; exit 1
+            fi
+            version="$INPUT_VERSION"
+          else
+            version="${REF_NAME#upgrade-3-1-v}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' isn't a version like 1.2.3 or 1.2.3-rc.1."; exit 1
+          fi
+          pom=$(scripts/steps.sh version)
+          if [ "$version" != "$pom" ]; then
+            echo "::error::Releasing $version, but tools/upgrade-3-1/java/pom.xml says $pom. Bump it (and <Version> in the C# CLI's project) in a PR first."; exit 1
+          fi
+          tag="upgrade-3-1-v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Releases are never replaced; bump the version."; exit 1
+          fi
+          if [ "$EVENT" = workflow_dispatch ] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. To publish it, re-run the workflow it started, or bump the version."; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - run: make test
+
+      - name: Build the release files
+        run: make dist
+
+      - name: Check the release files work on their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          cp dist/* "$RUNNER_TEMP/release/"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          spec="$GITHUB_WORKSPACE/fixtures/nullable-idiom.yaml"
+          test "$(java -jar "openapi-upgrade-$VERSION.jar" --version)" = "$VERSION"
+          java -jar "openapi-upgrade-$VERSION.jar" -q -o java.json "$spec"
+          unzip -q "openapi-upgrade-$VERSION-dotnet.zip" -d dotnet
+          test "$(dotnet dotnet/openapi-upgrade.dll --version)" = "$VERSION"
+          dotnet dotnet/openapi-upgrade.dll -q -o csharp.json "$spec"
+          node -e '
+            const fs = require("fs"), read = (f) => JSON.stringify(JSON.parse(fs.readFileSync(f, "utf8")));
+            if (read("java.json") !== read("csharp.json")) { console.log("✗ the two CLIs upgrade differently"); process.exit(1); }
+            if (JSON.parse(fs.readFileSync("java.json", "utf8")).openapi !== "3.1.1") { console.log("✗ not upgraded to 3.1.1"); process.exit(1); }
+            console.log("both release CLIs upgrade the fixture to the same 3.1.1 document");'
+
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish the release
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          tree="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/tools/upgrade-3-1"
+          {
+            echo "upgrade-3-1 $VERSION, built from $GITHUB_SHA."
+            echo
+            echo 'Upgrades OpenAPI 3.0 documents to 3.1. Each upgrader is one file with no dependencies, to copy into a project:'
+            echo
+            echo '| file | needs |'
+            echo '|---|---|'
+            echo '| `OpenApi31Upgrader.java` | Java 21+ |'
+            echo '| `OpenApi31Upgrader.cs` | .NET 8+ |'
+            echo
+            echo "Or run a CLI: \`openapi-upgrade-$VERSION.jar\` (Java 21+) or \`openapi-upgrade-$VERSION-dotnet.zip\` (the .NET 10 runtime)."
+            echo
+            echo '```sh'
+            echo "curl -fsSLO $url/openapi-upgrade-$VERSION.jar -O $url/SHA256SUMS"
+            echo 'sha256sum -c --ignore-missing SHA256SUMS'
+            echo "java -jar openapi-upgrade-$VERSION.jar -o openapi.3.1.json openapi.yaml"
+            echo '```'
+            echo
+            echo '```sh'
+            echo "curl -fsSLO $url/openapi-upgrade-$VERSION-dotnet.zip -O $url/SHA256SUMS"
+            echo 'sha256sum -c --ignore-missing SHA256SUMS'
+            echo "unzip -d openapi-upgrade openapi-upgrade-$VERSION-dotnet.zip"
+            echo 'dotnet openapi-upgrade/openapi-upgrade.dll -o openapi.3.1.json openapi.yaml'
+            echo '```'
+            echo
+            echo 'SHA-256:'
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo "What it changes, and how to use the files in a project: [README]($tree/README.md)."
+          } > "$RUNNER_TEMP/notes.md"
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" dist/OpenApi31Upgrader.java dist/OpenApi31Upgrader.cs \
+            "dist/openapi-upgrade-$VERSION.jar" "dist/openapi-upgrade-$VERSION-dotnet.zip" dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false "${prerelease[@]}" \
+            --title "upgrade-3-1 $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

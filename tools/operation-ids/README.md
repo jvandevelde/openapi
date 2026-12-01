@@ -16,13 +16,13 @@ Node.js 20 or later. The only dependencies are [`yaml`](https://www.npmjs.com/pa
 Each [release](https://github.com/jvandevelde/openapi/releases) (tagged `operation-ids-v<version>`) has the CLI as one file with every dependency bundled, `operation-ids.mjs`, the same file as an npm package for `npx`, and `SHA256SUMS`. Nothing else is needed but Node 20+, and no clone. Pick a version and run it with npx, straight from the release:
 
 ```sh
-npx --yes https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0/openapi-operation-ids-1.0.0.tgz openapi.yaml --dry-run
+npx --yes https://github.com/jvandevelde/openapi/releases/download/operation-ids-v0.1.0/openapi-operation-ids-0.1.0.tgz openapi.yaml --dry-run
 ```
 
 Or download it once, check it and run it with `node`:
 
 ```sh
-url=https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0
+url=https://github.com/jvandevelde/openapi/releases/download/operation-ids-v0.1.0
 curl -fsSLO "$url/operation-ids.mjs" -O "$url/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
 node operation-ids.mjs openapi.yaml --dry-run
@@ -32,7 +32,7 @@ node operation-ids.mjs openapi.yaml --write
 In PowerShell (the release notes give the expected SHA-256):
 
 ```powershell
-$url = "https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0"
+$url = "https://github.com/jvandevelde/openapi/releases/download/operation-ids-v0.1.0"
 Invoke-WebRequest "$url/operation-ids.mjs" -OutFile operation-ids.mjs
 (Get-FileHash operation-ids.mjs -Algorithm SHA256).Hash
 node operation-ids.mjs openapi.yaml --dry-run

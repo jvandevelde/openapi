@@ -4,7 +4,7 @@
 # operation-ids-v<version> (see tools/operation-ids/docs/releasing.md).
 #
 # Two ways to start it:
-#   - push the tag:   git tag operation-ids-v1.0.0 && git push origin operation-ids-v1.0.0
+#   - push the tag:   git tag operation-ids-v0.1.0 && git push origin operation-ids-v0.1.0
 #   - Actions → "operation-ids release" → Run workflow on main, with the version.
 #     This creates the tag on the commit it runs on, then publishes in the same
 #     run. (A tag pushed with the workflow's own token doesn't start workflows,
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, without the "v" (e.g. 1.0.0). Must match tools/operation-ids/package.json.'
+        description: 'Version to release, without the "v" (e.g. 0.1.0). Must match tools/operation-ids/package.json.'
         required: true
         type: string
 

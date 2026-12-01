@@ -1,0 +1,12 @@
+# fixtures/union-positions.yaml: one discriminated union used as a property, an array item and twice per object.
+- schema: /components/schemas/Ledger
+  accept:
+    - id: l1
+      primary: { from: { kind: card, cardToken: t }, to: { kind: bank, iban: BE00 }, notify: { address: a@b.c } }
+      history:
+        - { from: { kind: wallet, walletId: w }, to: { kind: card, cardToken: t }, notify: { number: '1' } }
+  reject:
+    - { id: l1, primary: { from: { kind: card }, to: { kind: bank, iban: BE00 }, notify: { number: '1' } } }
+    - { id: l1, primary: { from: { kind: card, cardToken: t }, to: { kind: bank, iban: BE00 }, notify: { address: a@b.c, number: '1' } } }
+    - { id: l1, primary: { from: { kind: card, cardToken: t }, to: { kind: bank, iban: BE00 }, notify: { number: '1' } }, history: [{ from: { kind: cash } }] }
+    - { id: l1 }

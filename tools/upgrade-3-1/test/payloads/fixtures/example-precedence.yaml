@@ -1,0 +1,10 @@
+# fixtures/example-precedence.yaml: a nullable string whose example is null; enums; a nested $ref.
+- schema: /components/schemas/Order/properties/explicitNull
+  accept: [null, x]
+  reject: [5]
+- schema: /components/schemas/Order/properties/enumOnly
+  accept: [settled]
+  reject: [null, void]
+- schema: /components/schemas/LineItem
+  accept: [{ sku: s }, { sku: s, quantity: 2, unitPrice: { currency: EUR, minorUnits: 100 } }]
+  reject: [{ quantity: 2 }, { sku: s, unitPrice: { currency: EURO, minorUnits: 1 } }, null]

@@ -1,0 +1,19 @@
+# fixtures/example-idiom-defaults.yaml: defaults and examples on allOf wrappers, two of them nullable.
+- schema: /components/schemas/Order/properties/status
+  accept: [active, draft]
+  reject: [null, archived]
+- schema: /components/schemas/Order/properties/previousStatus
+  why: "nullable: true with default: null on an allOf wrapper"
+  accept: [null, closed]
+  reject: [archived]
+- schema: /components/schemas/Order/properties/nextStatus
+  why: a oneOf with a nullable-only arm
+  accept: [null, draft]
+  reject: [archived, 5]
+- schema: /components/schemas/Order/properties/total
+  accept: [{ amount: 0, currency: USD }]
+  reject: [{ amount: 0 }, null]
+- schema: /components/schemas/Order/properties/shortCode
+  why: an allOf member that narrows the referenced type
+  accept: [AB12]
+  reject: [AB123, null]

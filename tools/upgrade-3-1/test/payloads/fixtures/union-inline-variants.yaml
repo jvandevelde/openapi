@@ -1,0 +1,12 @@
+# fixtures/union-inline-variants.yaml: an undiscriminated oneOf of a $ref and two inline branches.
+- schema: /components/schemas/Shipment
+  why: oneOf needs exactly one branch; branches are told apart by what only they require
+  accept:
+    - { reference: s1, destination: { pointId: p1 } }
+    - { reference: s1, destination: { street: Main St, city: Ghent } }
+    - { reference: s1, destination: { poBox: '12', city: Ghent } }
+  reject:
+    - { reference: s1, destination: { pointId: p1, street: Main St, city: Ghent } }
+    - { reference: s1, destination: { city: Ghent } }
+    - { reference: s1 }
+    - { reference: s1, destination: null }

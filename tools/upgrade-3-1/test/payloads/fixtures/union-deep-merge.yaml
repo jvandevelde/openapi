@@ -1,0 +1,23 @@
+# fixtures/union-deep-merge.yaml: unions wrapped in single-member allOf, nested unions, an allOf with a oneOf member.
+- schema: /components/schemas/Dispatch
+  why: >-
+    Heartbeat requires only what every Telemetry variant has, so a Telemetry
+    payload matches both branches of Signal's oneOf and is rejected; that is
+    the fixture's own overlap, the same before and after the upgrade
+  accept:
+    - { signal: { emittedAt: x, source: s, sequence: 3 } }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: postal, postalAddress: Main St 1, attempts: 2, receipt: { reference: r } }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: digital, confirmationRequired: true, url: 'https://example.com/hook' }
+  reject:
+    - { signal: { emittedAt: x, source: s, metric: gauge, value: 1.5 } }
+    - { signal: { source: s } }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: postal, postalAddress: x, attempts: -1 }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: digital, confirmationRequired: true }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: digital, confirmationRequired: true, url: u, toAddress: a@b.c }
+    - signal: { emittedAt: x, source: s }
+      delivery: { id: d1, channel: postal, postalAddress: x, receipt: {} }

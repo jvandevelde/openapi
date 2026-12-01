@@ -1,0 +1,23 @@
+# fixtures/allof-description.yaml: allOf wrappers carrying prose, narrowing, and contradictions no value satisfies.
+- schema: /components/schemas/Account
+  accept:
+    - { id: a, billingAddress: { line1: x, country: BE } }
+    - { id: a, billingAddress: { line1: x, country: BE }, primaryContact: { email: e }, parentAccount: { id: b, billingAddress: { line1: y, country: NL } }, profile: { email: e, locale: nl, marketingOptIn: false } }
+  reject:
+    - { id: a }
+    - { id: a, billingAddress: { line1: x, country: BEL } }
+    - { id: a, billingAddress: { line1: x, country: BE }, profile: { locale: nl } }
+    - { id: a, billingAddress: { line1: x, country: BE }, parentAccount: { id: b } }
+- schema: /components/schemas/NarrowedContact
+  accept: [{ email: a@b.c }]
+  reject: [{ email: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.c }, {}]
+- schema: /components/schemas/ContradictoryType
+  why: reference must be a string and an integer, so only objects without it pass
+  accept: [{}]
+  reject: [{ reference: x }, { reference: 1 }]
+- schema: /components/schemas/ContradictoryRange
+  accept: [{}]
+  reject: [{ code: abc }, { code: abcdefgh }]
+- schema: /components/schemas/ContradictoryEnum
+  accept: [{}]
+  reject: [{ state: draft }, { state: closed }]

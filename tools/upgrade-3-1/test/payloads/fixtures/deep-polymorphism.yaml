@@ -1,0 +1,33 @@
+# fixtures/deep-polymorphism.yaml: discriminated unions four levels deep.
+- schema: /components/schemas/Location
+  accept:
+    - { locationType: warehouse, warehouseId: w1, dock: '3' }
+    - { locationType: street, lines: [Main St 1], country: BE }
+  reject:
+    - { locationType: street, lines: [Main St 1], country: BEL }
+    - { locationType: store }
+    - { locationType: moon, storeId: s }
+- schema: /components/schemas/Payer
+  accept:
+    - { accountNumber: a1 }
+    - { cardToken: t, billingAddress: { locationType: store, storeId: s1 } }
+  reject:
+    - { accountNumber: a1, cardToken: t }
+    - { cardToken: t, billingAddress: { locationType: store } }
+    - {}
+- schema: /components/schemas/Packaging
+  accept:
+    - { form: box, weightGrams: 500, dimensions: { system: metric, lengthCm: 1, widthCm: 2, heightCm: 3 } }
+    - { form: envelope, size: C4 }
+    - { form: pallet, stackable: true, dimensions: { system: imperial, lengthIn: 1, widthIn: 2, heightIn: 3 } }
+  reject:
+    - { form: box, weightGrams: 500, dimensions: { system: metric, lengthIn: 1, widthIn: 2, heightIn: 3 } }
+    - { form: envelope, size: A4 }
+    - { form: box, weightGrams: 1.5, dimensions: { system: metric, lengthCm: 1, widthCm: 2, heightCm: 3 } }
+- schema: /components/schemas/Insurance
+  accept:
+    - { level: basic }
+    - { declaredValue: 100, currency: EUR }
+  reject:
+    - { level: premium }
+    - { level: basic, declaredValue: 100, currency: EUR }

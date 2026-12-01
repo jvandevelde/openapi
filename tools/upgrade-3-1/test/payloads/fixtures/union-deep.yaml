@@ -1,0 +1,34 @@
+# fixtures/union-deep.yaml: unions inside allOf branches inside unions; a recursive discriminated union.
+- schema: /components/schemas/Customer
+  accept:
+    - { name: Ada, contact: { email: a@b.c } }
+    - { name: Ada, contact: { phone: '1' }, alternate: { postcode: '9000' } }
+  reject:
+    - { name: Ada, contact: { email: a@b.c, phone: '1' } }
+    - { name: Ada, contact: {} }
+    - { name: Ada }
+- schema: /components/schemas/PaymentMethod
+  why: allOf of a base with its own oneOf; a wallet branch that is a second discriminated oneOf
+  accept:
+    - { kind: card, cardToken: t, amount: 10, risk: { score: 1 }, network: { visaId: v }, billingContact: { email: a@b.c } }
+    - { kind: bank, iban: BE00, amount: 10, risk: { reviewer: r } }
+    - { kind: wallet, provider: apple, deviceToken: d }
+    - { kind: wallet, provider: google, accountId: g }
+  reject:
+    - { kind: card, cardToken: t, amount: 10 }
+    - { kind: card, cardToken: t, amount: 10, risk: { score: 1, reviewer: r } }
+    - { kind: card, cardToken: t, amount: 10, risk: { score: 1 }, network: { visaId: v, amexId: a } }
+    - { kind: wallet, provider: apple }
+    - { kind: wallet, provider: samsung, deviceToken: d }
+- schema: /components/schemas/Bundle
+  accept:
+    - { kind: item, item: { sku: s, product: { type: digital, delivery: { url: u } } } }
+    - kind: group
+      children:
+        - { kind: item, item: { sku: s, product: { type: physical, shipping: { point: { postcode: '9000' } } }, discount: { percent: 10 } } }
+        - { kind: group, children: [] }
+  reject:
+    - { kind: item, item: { sku: s, product: { type: physical, shipping: { service: x, carrier: { ups: '1', dhl: '2' } } } } }
+    - { kind: item, item: { sku: s, product: { type: digital, delivery: { url: u } }, discount: {} } }
+    - { kind: group, children: [{ kind: item }] }
+    - { kind: item, item: { sku: s, product: { type: digital, delivery: { url: u } }, discount: { percent: 1, fixed: 2 } } }

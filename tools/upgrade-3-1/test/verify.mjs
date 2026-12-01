@@ -7,6 +7,7 @@
 //                            expect.json; writes Scalar's output to out/scalar/
 //   node verify.mjs verify   the CLIs' --verify of Scalar's output: the nullable
 //                            check finds exactly what the strict validator does
+//   node verify.mjs scalar   only Scalar's output, to out/scalar/ (for make payloads)
 //
 // The corpus is this tool's fixture plus the repository's shared fixtures/:
 // every OpenAPI 3.0 document either holds. It is converted to JSON here, by
@@ -221,6 +222,17 @@ function checkExpectations(fail) {
   console.log(`\nstrict 2020-12 validation (ajv), A = accepted, R = rejected:\n${report}`);
 }
 
+/** Scalar's upgrade of every corpus document to out/scalar/, which `check` also writes; for `make payloads` alone. */
+function writeScalar() {
+  const names = fs.readdirSync(path.join(OUT, 'corpus')).map((f) => f.replace(/\.json$/, ''));
+  fs.mkdirSync(path.join(OUT, 'scalar'), { recursive: true });
+  for (const name of names) {
+    const scalar = upgradeFromThreeToThreeOne(readJson(path.join(OUT, 'corpus', `${name}.json`)));
+    fs.writeFileSync(path.join(OUT, 'scalar', `${name}.json`), JSON.stringify(scalar, null, 2));
+  }
+  console.log(`Scalar's upgrade of ${names.length} documents in out/scalar/`);
+}
+
 // -- verify -----------------------------------------------------------------
 
 /**
@@ -388,7 +400,8 @@ const step = process.argv[2];
 if (step === 'corpus') corpus();
 else if (step === 'check') await check();
 else if (step === 'verify') verifyScalar();
+else if (step === 'scalar') writeScalar();
 else {
-  console.error('usage: node verify.mjs corpus|check|verify');
+  console.error('usage: node verify.mjs corpus|check|verify|scalar');
   process.exit(2);
 }

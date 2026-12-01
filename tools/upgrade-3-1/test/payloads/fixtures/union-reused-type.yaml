@@ -1,0 +1,16 @@
+# fixtures/union-reused-type.yaml: one union reused at several depths; an undiscriminated oneOf.
+- schema: /components/schemas/PaymentOrder
+  accept:
+    - { id: o1, method: { kind: card, last4: '4242', network: visa } }
+    - id: o1
+      method: { kind: bank, iban: BE00 }
+      refundTo: { kind: wallet, walletId: w }
+      settlement: { account: acc, method: { kind: card, last4: '1' } }
+      attempts: [{ at: x, method: { kind: wallet, walletId: w } }, { at: y }]
+      contact: { msisdn: '+32' }
+  reject:
+    - { id: o1, method: { kind: card, last4: '4242', network: discover } }
+    - { id: o1, method: { kind: bank, iban: BE00 }, settlement: { method: { kind: bank, iban: x } } }
+    - { id: o1, method: { kind: bank, iban: BE00 }, attempts: [{ method: { kind: bank, iban: x } }] }
+    - { id: o1, method: { kind: bank, iban: BE00 }, contact: { address: a@b.c, msisdn: '1' } }
+    - { method: { kind: bank, iban: BE00 } }

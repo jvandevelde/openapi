@@ -1,0 +1,15 @@
+# fixtures/union-undiscriminated.yaml: an anyOf with no discriminator; one branch requires only `amount`.
+- schema: /components/schemas/Payment
+  why: >-
+    WalletPayment requires only amount, so a card payment with a bad last4
+    still passes as a wallet payment: anyOf needs one branch
+  accept:
+    - { amount: { currency: EUR, minorUnits: 100 }, cardToken: tok, last4: '4242' }
+    - { amount: { currency: EUR, minorUnits: 100 }, iban: BE00 }
+    - { amount: { currency: EUR, minorUnits: 100 } }
+    - { amount: { currency: EUR, minorUnits: 100 }, cardToken: tok, last4: '42424' }
+  reject:
+    - { cardToken: tok }
+    - { amount: { currency: EURO, minorUnits: 100 } }
+    - { amount: { currency: EUR, minorUnits: 1.5 } }
+    - null

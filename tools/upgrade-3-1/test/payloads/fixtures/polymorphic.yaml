@@ -1,0 +1,19 @@
+# fixtures/polymorphic.yaml: a discriminated oneOf, and an anyOf that cycles back.
+- schema: /components/schemas/Event
+  accept:
+    - { id: e1, kind: created, at: '2024-01-01T00:00:00Z', payload: x }
+    - { id: e1, kind: deleted, at: '2024-01-01T00:00:00Z', reason: gone }
+  reject:
+    - { id: e1, kind: created }
+    - { id: e1, kind: moved, at: x }
+    - null
+- schema: /components/schemas/Filter
+  why: anyOf accepts an object matching both branches, unlike oneOf
+  accept:
+    - { name: a }
+    - { any: [{ name: a }, { any: [] }] }
+    - { name: a, any: [] }
+  reject:
+    - {}
+    - { any: [{}] }
+    - { any: [{ name: 5 }] }

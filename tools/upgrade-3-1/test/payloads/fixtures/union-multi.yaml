@@ -1,0 +1,12 @@
+# fixtures/union-multi.yaml: two discriminated unions and an anyOf on one object.
+- schema: /components/schemas/Assessment
+  accept:
+    - { id: a1, check: { checkKind: identity, documentType: passport }, risk: { riskKind: credit, exposure: 1.5 } }
+    - { id: a1, check: { checkKind: sanctions, listNames: [eu, un] }, risk: { riskKind: cyber, vector: phishing, severity: high }, contact: { number: '1', address: a@b.c } }
+    - { id: a1, check: { checkKind: credit, bureau: x }, risk: { riskKind: operational, process: p }, contact: { address: a@b.c } }
+  reject:
+    - { id: a1, check: { checkKind: identity, documentType: visa }, risk: { riskKind: credit, exposure: 1 } }
+    - { id: a1, check: { checkKind: credit, bureau: x }, risk: { riskKind: credit, exposure: 1, severity: extreme } }
+    - { id: a1, check: { checkKind: credit, bureau: x }, risk: { riskKind: cyber, vector: v }, contact: {} }
+    - { id: a1, check: { checkKind: credit, bureau: x } }
+    - { id: a1, check: null, risk: { riskKind: cyber, vector: v } }

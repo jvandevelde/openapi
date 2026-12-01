@@ -1,0 +1,13 @@
+# fixtures/union-composed.yaml: a discriminated oneOf whose branches are allOf of a shared base.
+- schema: /components/schemas/Notification
+  why: the channel enum in each branch keeps exactly one branch matching
+  accept:
+    - { id: n1, channel: email, sentAt: '2024-01-01T00:00:00Z', toAddress: a@example.com, subject: Hi }
+    - { id: n1, channel: sms, sentAt: x, toNumber: '+32470000000', segments: 2 }
+    - { id: n1, channel: push, sentAt: x, deviceToken: t, badge: 3 }
+  reject:
+    - { id: n1, channel: email, sentAt: x, toAddress: a@example.com }
+    - { channel: sms, sentAt: x, toNumber: '1' }
+    - { id: n1, channel: sms, sentAt: x, toNumber: '1', segments: 0 }
+    - { id: n1, channel: fax, sentAt: x, toNumber: '1' }
+    - null

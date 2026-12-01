@@ -16,6 +16,7 @@ import java.util.Map;
 
 /**
  * {@code openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->}
+ * <br>{@code openapi-upgrade --version}
  *
  * <p>Reads a 3.0 document as JSON or YAML, writes the 3.1 document as JSON. Notes go to stderr, and together
  * with how often each rule fired, to {@code --report} as {@code {rules, notes}}. A document that is not 3.0.x is
@@ -36,6 +37,11 @@ public final class Cli {
         case "-q", "--quiet" -> quiet = true;
         case "-h", "--help" -> {
           usage();
+          return;
+        }
+        case "--version" -> {
+          // Implementation-Version in the jar's manifest, from pom.xml.
+          System.out.println(Cli.class.getPackage().getImplementationVersion());
           return;
         }
         default -> {
@@ -108,6 +114,7 @@ public final class Cli {
   }
 
   private static void usage() {
-    System.err.println("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->");
+    System.err.println("usage: openapi-upgrade [-o out.json] [--report report.json] [--quiet] <input.json|input.yaml|->\n"
+        + "       openapi-upgrade --version");
   }
 }

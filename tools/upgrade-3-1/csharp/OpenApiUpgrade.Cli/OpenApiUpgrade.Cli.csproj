@@ -7,6 +7,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>openapi-upgrade</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The tool's version: keep it equal to java/pom.xml's (the tests check). -->
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

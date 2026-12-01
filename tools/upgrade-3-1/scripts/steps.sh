@@ -5,6 +5,8 @@
 #   scripts/steps.sh build     both CLIs
 #   scripts/steps.sh test      build, upgrade the corpus with both, check, codegen
 #   scripts/steps.sh run ...   one CLI: IMPL=java (the default) or IMPL=csharp
+#   scripts/steps.sh version   the tool's version, from java/pom.xml
+#   scripts/steps.sh dist      the release files in dist/ (see docs/releasing.md)
 #
 # Each step runs with the toolchain it needs: on the host by default (JDK 21 and
 # Maven, the .NET 10 SDK, Node 22), or one container per toolchain with
@@ -36,8 +38,8 @@ if [ "${DOCKER:-0}" = 1 ]; then
     esac
     shift
     mkdir -p .cache/m2 .cache/nuget .cache/npm
-    local cache=/repo/tools/upgrade/.cache
-    docker run --rm ${STDIN:+-i} -v "$REPO":/repo -w /repo/tools/upgrade --user "$(id -u):$(id -g)" \
+    local cache=/repo/tools/upgrade-3-1/.cache
+    docker run --rm ${STDIN:+-i} -v "$REPO":/repo -w /repo/tools/upgrade-3-1 --user "$(id -u):$(id -g)" \
       -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 -e MAVEN_ARGS="-Dmaven.repo.local=$cache/m2" \
       -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES="$cache/nuget" \
       -e npm_config_cache="$cache/npm" -e npm_config_update_notifier=false \
@@ -85,8 +87,40 @@ run() {
   esac
 }
 
+# The project's own <version> in java/pom.xml (the one at two spaces' indent; a
+# plugin's or dependency's is deeper).
+version() { sed -n 's#^  <version>\(.*\)</version>$#\1#p' java/pom.xml; }
+
+# The C# CLI's <Version> must equal pom.xml's: both CLIs print it for --version.
+check_versions() {
+  local java csharp
+  java=$(version)
+  csharp=$(sed -n 's#.*<Version>\(.*\)</Version>.*#\1#p' csharp/OpenApiUpgrade.Cli/OpenApiUpgrade.Cli.csproj)
+  if [ -z "$java" ] || [ "$java" != "$csharp" ]; then
+    echo "✗ version: java/pom.xml says '$java', the C# CLI's project says '$csharp'" >&2; exit 1
+  fi
+  echo "version $java in both projects"
+}
+
+# The release files: the two single-file upgraders, the Java CLI (one jar with
+# its dependencies, Java 21+), the C# CLI (a zip of its publish folder, .NET 10
+# runtime; run as `dotnet openapi-upgrade.dll`, so the platform-specific
+# launcher is left out), and SHA256SUMS over all four.
+dist() {
+  check_versions
+  build
+  local v; v=$(version)
+  rm -rf dist && mkdir -p dist
+  cp java/src/main/java/openapi/upgrade/OpenApi31Upgrader.java csharp/OpenApiUpgrade/OpenApi31Upgrader.cs dist/
+  cp "$JAR" dist/openapi-upgrade-$v.jar
+  (cd csharp/publish && rm -f ../../dist/openapi-upgrade-$v-dotnet.zip && zip -qrX ../../dist/openapi-upgrade-$v-dotnet.zip . -x '*.pdb' -x openapi-upgrade)
+  (cd dist && sha256sum OpenApi31Upgrader.java OpenApi31Upgrader.cs openapi-upgrade-$v.jar openapi-upgrade-$v-dotnet.zip > SHA256SUMS)
+  echo "dist/:"; ls -1 dist | sed 's/^/  /'
+}
+
 test_() {
   [ -d test/node_modules ] || install_node
+  check_versions
   build
 
   echo "== corpus"
@@ -140,5 +174,7 @@ case "$step" in
   build) build ;;
   test) test_ ;;
   run) run "$@" ;;
-  *) echo "usage: scripts/steps.sh install|build|test|run [args...]" >&2; exit 2 ;;
+  version) version ;;
+  dist) dist ;;
+  *) echo "usage: scripts/steps.sh install|build|test|run|version|dist [args...]" >&2; exit 2 ;;
 esac

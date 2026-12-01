@@ -7,6 +7,6 @@
 #   SKIP_CODEGEN=1 scripts/docker.sh test
 #   IMPL=csharp scripts/docker.sh run -o out/api.json ../../fixtures/operations.yaml
 #
-# Paths given to `run` are relative to tools/upgrade/ and must stay inside the
+# Paths given to `run` are relative to tools/upgrade-3-1/ and must stay inside the
 # repository, which is all the containers can see.
 DOCKER=1 exec "$(dirname "${BASH_SOURCE[0]}")/steps.sh" "$@"

@@ -19,12 +19,12 @@ The tests checked "valid 3.1" only with Scalar's own parser, relative to Scalar'
 
 ## Decision
 
-- `test/package.json` adds `@redocly/openapi-core` 2.78.0. `verify.mjs check` lints every upgraded document and fails on any problem, except a `nullable` the upgrader left in place and noted as `nullable-ignored`. A document Redocly can't read as 3.0 input either (a `$ref` to itself) is skipped and listed.
+- `test/package.json` adds `@redocly/openapi-core` 2.78.0. `verify.mjs check` lints every upgraded document and fails on any problem. A document Redocly can't read as 3.0 input either (a `$ref` to itself) is skipped and listed.
 - The README shows `npx @redocly/cli lint --extends spec` as the step after an upgrade.
 
 ## Impacts
 
-- Redocly found that a `nullable` left in place (the several-structural-members case) is invalid 3.1, which Scalar's parser accepted.
+- Redocly's `struct` rule flagged a `nullable` the upgrader left in place (the several-structural-members case). That is stricter than the spec: 3.1 allows unknown keywords in a Schema Object. The upgrader now removes that keyword ([Remove a nullable with nothing to attach to](2026-12-01T0259-remove-a-nullable-with-nothing-to-attach-to.md)), and the test allows no Redocly problems.
 
 ## References
 

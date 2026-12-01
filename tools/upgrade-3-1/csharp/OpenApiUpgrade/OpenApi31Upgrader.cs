@@ -16,12 +16,13 @@ namespace OpenApiUpgrade
         /// <summary>The wrapper and a member of the idiom disagree about <c>nullable</c>; the wrapper won.</summary>
         public const string NullableDisputed = "nullable-disputed";
         /// <summary>
-        /// <c>nullable: true</c> with nothing for it to attach to. It is left in place, where 3.1 ignores it, so
-        /// the position is no longer nullable.
+        /// <c>nullable: true</c> with nothing for it to attach to, such as a member of an <c>allOf</c> with several
+        /// structural members. It has no effect in 3.0.3 or 3.1 and is removed; where <c>null</c> belongs is for a
+        /// person to say.
         /// </summary>
         public const string NullableIgnored = "nullable-ignored";
         /// <summary>
-        /// The 3.0 document makes this schema nullable and the 3.1 schema rejects <c>null</c>: found by
+        /// The 3.0 document marks this schema nullable and the 3.1 schema rejects <c>null</c>: found by
         /// <see cref="OpenApi31Upgrader.CheckNullable"/>.
         /// </summary>
         public const string NullableLost = "nullable-lost";
@@ -90,15 +91,18 @@ namespace OpenApiUpgrade
     }
 
     /// <summary>
-    /// Upgrades an OpenAPI 3.0.x document to 3.1.1, keeping every nullable schema nullable, and checks that it did.
+    /// Upgrades an OpenAPI 3.0.x document to 3.1.1, carrying every schema the author marked nullable into a 3.1
+    /// schema that accepts <c>null</c>, and checks that it did.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Built on Scalar's <c>upgradeFromThreeToThreeOne</c> (<c>@scalar/openapi-upgrader</c> 0.4.6), rule for
-    /// rule, with its nullable bugs fixed: an <c>enum</c> gets <c>null</c> when the schema becomes nullable,
-    /// <c>x-nullable</c> is read as <c>nullable</c>, and an <c>example</c> beside a nullable <c>$ref</c> becomes
-    /// <c>examples</c> like everywhere else. And one rule Scalar does not have: the two-item <c>allOf</c> that 3.0
-    /// documents use to make a referenced schema nullable,
+    /// rule. Scalar follows the letter of 3.0.3, where <c>nullable</c> only adds <c>null</c> to a sibling
+    /// <c>type</c>; this follows what the author meant. So an <c>enum</c> gets <c>null</c> when the schema becomes
+    /// nullable, <c>x-nullable</c> is read as <c>nullable</c>, an <c>example</c> beside a nullable <c>$ref</c>
+    /// becomes <c>examples</c> like everywhere else, and a <c>nullable</c> with nothing to attach to is removed with
+    /// a note. And one rule Scalar does not have: the two-item <c>allOf</c> that 3.0 documents use to make a
+    /// referenced schema nullable,
     /// </para>
     /// <code>
     /// allOf:
@@ -113,7 +117,7 @@ namespace OpenApiUpgrade
     /// in a member: every nullable <c>allOf</c> comes out as <c>anyOf: [X, {type: 'null'}]</c>.
     /// </para>
     /// <para>
-    /// Every upgrade ends with <see cref="CheckNullable"/>: each schema the 3.0 document made nullable must accept
+    /// Every upgrade ends with <see cref="CheckNullable"/>: each schema the 3.0 document marked nullable must accept
     /// <c>null</c> in the result, by JSON Schema's rules. It also checks a document another tool upgraded.
     /// </para>
     /// <para>
@@ -504,9 +508,11 @@ namespace OpenApiUpgrade
                 }
                 else
                 {
-                    // Otherwise there is nothing for `nullable` to attach to, so leave the schema untouched.
+                    // Otherwise there is nothing for `nullable` to attach to. It has no effect in 3.0.3 (no `type` beside
+                    // it) or in 3.1 (an unknown keyword), so it goes; the note says the intent needs a person (not in Scalar).
+                    schema.Remove("nullable");
                     context.Notes.Add(new UpgradeNote(Pointer(path), UpgradeNote.NullableIgnored,
-                        "nullable: true with no type, $ref or allOf beside it; 3.1 ignores it"));
+                        "nullable: true with no type, $ref or allOf beside it removed; it has no effect, so say where null belongs by hand"));
                 }
             }
 
@@ -593,10 +599,13 @@ namespace OpenApiUpgrade
 
         /// <summary>
         /// Checks <paramref name="upgraded"/> (3.1) against <paramref name="original"/> (3.0): every schema the 3.0
-        /// document makes nullable must accept <c>null</c> in the 3.1 one, by JSON Schema's rules (<c>type</c>,
+        /// document marks nullable must accept <c>null</c> in the 3.1 one, by JSON Schema's rules (<c>type</c>,
         /// <c>enum</c>, <c>const</c>, <c>$ref</c>, <c>allOf</c>, <c>anyOf</c>, <c>oneOf</c>, <c>not</c>). A schema is
-        /// nullable in 3.0 when it says <c>nullable: true</c> (or <c>x-nullable: true</c> with no <c>nullable</c>),
-        /// or when it is a nullable <c>allOf</c> the rule rewrites. <see cref="Upgrade(JsonNode, ICollection{UpgradeNote}, IDictionary{string, int})"/>
+        /// marked nullable when it says <c>nullable: true</c> (or <c>x-nullable: true</c> with no <c>nullable</c>),
+        /// or when it is a nullable <c>allOf</c> the rule rewrites. This is the author's intent, as this upgrader
+        /// reads it: 3.0.3 itself makes <c>nullable</c> add <c>null</c> to a sibling <c>type</c> only, so by its letter
+        /// several of these, such as a nullable <c>enum</c> or a nullable member of an <c>allOf</c>, never accepted
+        /// <c>null</c>. <see cref="Upgrade(JsonNode, ICollection{UpgradeNote}, IDictionary{string, int})"/>
         /// runs this on its own result; it works on any upgrader's.
         /// </summary>
         /// <returns>A <see cref="UpgradeNote.NullableLost"/> note at each schema that lost it, at its place in <paramref name="upgraded"/>.</returns>
@@ -611,14 +620,14 @@ namespace OpenApiUpgrade
                 var at = path;
                 if (webhooksMoved && at[0] == "x-webhooks") at = new List<string>(at) { [0] = "webhooks" };
                 if (!TryResolve(result, at, out var node))
-                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "nullable in 3.0, and missing from the upgraded document"));
+                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "marked nullable in 3.0, and missing from the upgraded document"));
                 else if (!AcceptsNull(node, result, new HashSet<string>()))
-                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "nullable in 3.0, and the 3.1 schema rejects null"));
+                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "marked nullable in 3.0, and the 3.1 schema rejects null"));
             });
             return lost;
         }
 
-        /// <summary>Calls <paramref name="found"/> with the path of each schema in <paramref name="node"/> that 3.0 makes nullable.</summary>
+        /// <summary>Calls <paramref name="found"/> with the path of each schema in <paramref name="node"/> that 3.0 marks nullable.</summary>
         private static void NullableSchemas(JsonObject node, List<string> path, Action<List<string>> found)
         {
             // The members a nullable allOf folds into its wrapper, which they no longer exist apart from.

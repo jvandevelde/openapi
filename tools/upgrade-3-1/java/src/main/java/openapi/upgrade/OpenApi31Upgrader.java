@@ -12,13 +12,16 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * Upgrades an OpenAPI 3.0.x document to 3.1.1, keeping every nullable schema nullable, and checks that it did.
+ * Upgrades an OpenAPI 3.0.x document to 3.1.1, carrying every schema the author marked nullable into a 3.1 schema
+ * that accepts {@code null}, and checks that it did.
  *
  * <p>Built on Scalar's {@code upgradeFromThreeToThreeOne} ({@code @scalar/openapi-upgrader} 0.4.6), rule for
- * rule, with its nullable bugs fixed: an {@code enum} gets {@code null} when the schema becomes nullable,
- * {@code x-nullable} is read as {@code nullable}, and an {@code example} beside a nullable {@code $ref} becomes
- * {@code examples} like everywhere else. And one rule Scalar does not have: the two-item {@code allOf} that 3.0
- * documents use to make a referenced schema nullable,
+ * rule. Scalar follows the letter of 3.0.3, where {@code nullable} only adds {@code null} to a sibling
+ * {@code type}; this follows what the author meant. So an {@code enum} gets {@code null} when the schema becomes
+ * nullable, {@code x-nullable} is read as {@code nullable}, an {@code example} beside a nullable {@code $ref}
+ * becomes {@code examples} like everywhere else, and a {@code nullable} with nothing to attach to is removed with
+ * a note. And one rule Scalar does not have: the two-item {@code allOf} that 3.0 documents use to make a
+ * referenced schema nullable,
  *
  * <pre>
  * allOf:
@@ -32,7 +35,7 @@ import java.util.regex.Pattern;
  * rule covers {@code nullable} on a wrapper that also has a {@code type}, and on a wrapper whose prose is in a
  * member: every nullable {@code allOf} comes out as {@code anyOf: [X, {type: 'null'}]}.
  *
- * <p>Every upgrade ends with {@link #checkNullable}: each schema the 3.0 document made nullable must accept
+ * <p>Every upgrade ends with {@link #checkNullable}: each schema the 3.0 document marked nullable must accept
  * {@code null} in the result, by JSON Schema's rules. It also checks a document another tool upgraded.
  *
  * <p>Java 21; no dependencies. The document is a tree of {@code Map<String, Object>}, {@code List<Object>},
@@ -62,12 +65,13 @@ public final class OpenApi31Upgrader {
     /** The wrapper and a member of the idiom disagree about {@code nullable}; the wrapper won. */
     public static final String NULLABLE_DISPUTED = "nullable-disputed";
     /**
-     * {@code nullable: true} with nothing for it to attach to. It is left in place, where 3.1 ignores it, so the
-     * position is no longer nullable.
+     * {@code nullable: true} with nothing for it to attach to, such as a member of an {@code allOf} with several
+     * structural members. It has no effect in 3.0.3 or 3.1 and is removed; where {@code null} belongs is for a
+     * person to say.
      */
     public static final String NULLABLE_IGNORED = "nullable-ignored";
     /**
-     * The 3.0 document makes this schema nullable and the 3.1 schema rejects {@code null}: found by
+     * The 3.0 document marks this schema nullable and the 3.1 schema rejects {@code null}: found by
      * {@link #checkNullable}.
      */
     public static final String NULLABLE_LOST = "nullable-lost";
@@ -408,9 +412,11 @@ public final class OpenApi31Upgrader {
           context.fired(Rule.NULLABLE_ENUM, path, "nullable: true read as null added to enum");
         }
       } else {
-        // Otherwise there is nothing for `nullable` to attach to, so leave the schema untouched.
+        // Otherwise there is nothing for `nullable` to attach to. It has no effect in 3.0.3 (no `type` beside
+        // it) or in 3.1 (an unknown keyword), so it goes; the note says the intent needs a person (not in Scalar).
+        schema.remove("nullable");
         context.notes().add(new Note(pointer(path), Note.NULLABLE_IGNORED,
-            "nullable: true with no type, $ref or allOf beside it; 3.1 ignores it"));
+            "nullable: true with no type, $ref or allOf beside it removed; it has no effect, so say where null belongs by hand"));
       }
     }
 
@@ -478,11 +484,13 @@ public final class OpenApi31Upgrader {
   // -- the nullable check (not in Scalar) --------------------------------------------------------
 
   /**
-   * Checks {@code upgraded} (3.1) against {@code original} (3.0): every schema the 3.0 document makes nullable
+   * Checks {@code upgraded} (3.1) against {@code original} (3.0): every schema the 3.0 document marks nullable
    * must accept {@code null} in the 3.1 one, by JSON Schema's rules ({@code type}, {@code enum}, {@code const},
-   * {@code $ref}, {@code allOf}, {@code anyOf}, {@code oneOf}, {@code not}). A schema is nullable in 3.0 when it says
+   * {@code $ref}, {@code allOf}, {@code anyOf}, {@code oneOf}, {@code not}). A schema is marked nullable when it says
    * {@code nullable: true} (or {@code x-nullable: true} with no {@code nullable}), or when it is a nullable
-   * {@code allOf} the rule rewrites. {@link #upgrade} runs this on its own result; it works on any upgrader's.
+   * {@code allOf} the rule rewrites. This is the author's intent, as this upgrader reads it: 3.0.3 itself makes
+   * {@code nullable} add {@code null} to a sibling {@code type} only, so by its letter several of these, such as a
+   * nullable {@code enum} or a nullable member of an {@code allOf}, never accepted {@code null}. {@link #upgrade} runs this on its own result; it works on any upgrader's.
    *
    * @return a {@link Note#NULLABLE_LOST} note at each schema that lost it, at its place in {@code upgraded}
    */
@@ -499,15 +507,15 @@ public final class OpenApi31Upgrader {
       }
       var node = resolve(upgraded, at);
       if (node == MISSING) {
-        lost.add(new Note(pointer(at), Note.NULLABLE_LOST, "nullable in 3.0, and missing from the upgraded document"));
+        lost.add(new Note(pointer(at), Note.NULLABLE_LOST, "marked nullable in 3.0, and missing from the upgraded document"));
       } else if (!acceptsNull(node, upgraded, new HashSet<>())) {
-        lost.add(new Note(pointer(at), Note.NULLABLE_LOST, "nullable in 3.0, and the 3.1 schema rejects null"));
+        lost.add(new Note(pointer(at), Note.NULLABLE_LOST, "marked nullable in 3.0, and the 3.1 schema rejects null"));
       }
     });
     return lost;
   }
 
-  /** Calls {@code found} with the path of each schema in {@code node} that 3.0 makes nullable. */
+  /** Calls {@code found} with the path of each schema in {@code node} that 3.0 marks nullable. */
   private static void nullableSchemas(Map<String, Object> node, List<String> path, Consumer<List<String>> found) {
     // The members a nullable allOf folds into its wrapper, which they no longer exist apart from.
     List<Map<String, Object>> folded = List.of();

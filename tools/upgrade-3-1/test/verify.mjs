@@ -133,11 +133,7 @@ async function check() {
     if (theirs.valid && !ours.valid) fail(`${name}: Scalar's output validates as 3.1 and ours does not: ${JSON.stringify(ours.errors?.slice(0, 2))}`);
     const lint = (doc) => lintFromString({ source: JSON.stringify(doc), absoluteRef: `${name}.json`, config: redocly });
     try {
-      // The one problem allowed: a nullable the upgrader left in place and noted
-      // as nullable-ignored (3.1 has no such keyword).
-      const ignored = javaNotes.filter((n) => n.kind === 'nullable-ignored').map((n) => `#${n.path}/nullable`);
-      const problems = (await lint(java)).filter((p) => !ignored.includes(p.location?.[0]?.pointer));
-      for (const p of problems.slice(0, 3)) fail(`${name}: Redocly ${p.ruleId}: ${p.message} at ${p.location?.[0]?.pointer}`);
+      for (const p of (await lint(java)).slice(0, 3)) fail(`${name}: Redocly ${p.ruleId}: ${p.message} at ${p.location?.[0]?.pointer}`);
     } catch (error) {
       // Some fixtures are built to break resolvers (a $ref to itself). Redocly
       // must fail on the 3.0 input the same way, or the upgrade caused it.
@@ -148,7 +144,7 @@ async function check() {
   }
   console.log(`checked ${names.length} documents against Scalar; ${rewrites} idiom rewrites`);
   console.log(`named differences from Scalar applied: ${Object.entries(fixed).map(([id, n]) => `${id} ${n}`).join(', ')}`);
-  console.log(`Redocly (spec ruleset): no problems in ${names.length - unreadable.length} upgraded documents but the nullables noted as nullable-ignored; ${unreadable.length} it can't read as input either: ${unreadable.join(', ') || 'none'}`);
+  console.log(`Redocly (spec ruleset): no problems in ${names.length - unreadable.length} upgraded documents; ${unreadable.length} it can't read as input either: ${unreadable.join(', ') || 'none'}`);
   console.log(`rules fired across the corpus: ${Object.entries(totals).map(([rule, n]) => `${rule} ${n}`).join(', ')}`);
 
   checkExpectations(fail);
@@ -254,8 +250,8 @@ function verifyScalar() {
   const name = `tool~${expect.fixture.replace(/\.(ya?ml|json)$/, '')}`;
   const verdicts = readJson(path.join(OUT, 'strict.json'));
   const prefix = '/components/schemas/Account/properties/';
-  // Lost at the property, or at the component a plain $ref property points to
-  // (objViaAlias): the check reports where the 3.0 document said nullable.
+  // Flagged at the property, or at the component a plain $ref property points
+  // to (objViaAlias): the check reports where the 3.0 document said nullable.
   const fixtureLost = lost('java', name);
   const input = readJson(path.join(OUT, 'corpus', `${name}.json`)).components.schemas.Account.properties;
   const found = new Set(Object.keys(input).filter((prop) =>
@@ -269,7 +265,7 @@ function verifyScalar() {
     if (!rejects && found.has(prop)) fail(`--verify flagged ${prop}, which Scalar's output keeps as it should`);
   }
   console.log(`--verify of Scalar's output, Account properties:\n| property | strict validator | --verify |\n|---|---|---|\n${rows.join('\n')}`);
-  console.log(`\nScalar's output loses null at ${total} nullable schema(s) in ${documents} of ${names.length} documents; ours at none`);
+  console.log(`\nScalar's output rejects null at ${total} schema(s) marked nullable, in ${documents} of ${names.length} documents; ours at none`);
   if (failures.length) {
     console.log(`\n${failures.length} failure(s):`);
     for (const f of failures) console.log(`  ✗ ${f}`);
@@ -290,8 +286,10 @@ function verifyScalar() {
  *   nullable-enum  add null to the enum of a nullable schema
  *   example        convert example beside a nullable $ref or allOf, where
  *                  Scalar's rule returns before its example rule
+ *   nullable-ignored  remove a nullable: true with nothing to attach to,
+ *                  which has no effect in 3.0.3 or 3.1
  */
-const DIFFERENCES = ['x-nullable', 'nullable-enum', 'example'];
+const DIFFERENCES = ['x-nullable', 'nullable-enum', 'example', 'nullable-ignored'];
 
 function scalarWithDifferences(input, counts) {
   const doc = structuredClone(input);
@@ -318,6 +316,10 @@ function scalarWithDifferences(input, counts) {
       delete node.nullable;
       if (!hasNull(node.enum)) node.enum.push(null);
       counts['nullable-enum']++;
+    }
+    if (node.nullable === true) {
+      delete node.nullable;
+      counts['nullable-ignored']++;
     }
     const last = Array.isArray(node.anyOf) ? node.anyOf[node.anyOf.length - 1] : undefined;
     if ('example' in node && last && JSON.stringify(last) === '{"type":"null"}') {

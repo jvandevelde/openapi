@@ -71,11 +71,13 @@ Lead with the promise (nullable intent kept, generator-safe output, checked), th
 
 Asked and answered 2026-12-01, when work started:
 
-- [Fix Scalar's nullable bugs, by default](../decision-records/2026-12-01T0242-fix-scalars-nullable-bugs-by-default.md)
+- [Read nullable by intent, by default](../decision-records/2026-12-01T0242-read-nullable-by-intent-by-default.md)
 - [Check nullable intent on every upgrade](../decision-records/2026-12-01T0242-check-nullable-on-every-upgrade.md) (which also added `--verify`)
 - [Redocly's spec rules in the tests](../decision-records/2026-12-01T0242-redocly-spec-rules-in-tests.md)
 - [A note for every rewrite, and YAML output](../decision-records/2026-12-01T0242-notes-per-rewrite-and-yaml-output.md)
 - [README leads with guarantees](../decision-records/2026-12-01T0242-readme-leads-with-guarantees.md)
+- [Follow the author's intent over 3.0.3's letter, and say so](../decision-records/2026-12-01T0259-intent-over-the-letter-of-3-0-3.md): checking 3.0.3 afterwards showed that by its letter the cases called "Scalar's bugs" below never accepted `null`; Scalar keeps the letter, this upgrader the intent. The proposal's wording is kept as first written.
+- [Remove a nullable with nothing to attach to](../decision-records/2026-12-01T0259-remove-a-nullable-with-nothing-to-attach-to.md)
 
 ## Open questions (as first written)
 

@@ -9,4 +9,4 @@ One file per proposed feature or design. [PLAN.md](../PLAN.md#backlog) keeps a s
 
 | Proposal | Status | Summary |
 |---|---|---|
-| [Beyond Scalar](beyond-scalar.md) | Built (0.2.0) | Fix the nullable bugs Scalar has (nullable enums, `x-nullable`, the lost `example`), check the result (nullable intent kept; valid 3.1 by Redocly), a note for every rewrite, YAML output, and a README that leads with what the tool guarantees. |
+| [Beyond Scalar](beyond-scalar.md) | Built (0.2.0) | Read nullable enums and `x-nullable` by the author's intent where Scalar keeps 3.0.3's letter, convert the skipped `example`, check the result (nullable intent kept; valid 3.1 by Redocly), a note for every rewrite, YAML output, and a README that leads with what the tool guarantees. |

@@ -7,11 +7,14 @@
 #   scripts/steps.sh run ...   one CLI: IMPL=java (the default) or IMPL=csharp
 #   scripts/steps.sh version   the tool's version, from java/pom.xml
 #   scripts/steps.sh dist      the release files in dist/ (see docs/releasing.md)
+#   scripts/steps.sh payloads  known payloads through Ajv, networknt and JsonSchema.Net
+#                              against each upgraded fixture, on its own (make test
+#                              runs it too, after the other checks)
 #
 # Each step runs with the toolchain it needs: on the host by default (JDK 21 and
 # Maven, the .NET 10 SDK, Node 22), or one container per toolchain with
 # DOCKER=1, which is what scripts/docker.sh sets. SKIP_CODEGEN=1 skips the
-# openapi-generator step of `test`. Output lands in out/ (gitignored).
+# openapi-generator step of `test`, and SKIP_PAYLOADS=1 its payload step. Output lands in out/ (gitignored).
 set -euo pipefail
 
 TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,6 +57,8 @@ install_node() { with node sh -c 'cd test && npm ci --no-audit --no-fund'; }
 install() {
   install_node
   with java mvn -q -B -f java/pom.xml dependency:go-offline
+  with java mvn -q -B -f test/validators/java/pom.xml dependency:go-offline
+  with dotnet dotnet restore test/validators/dotnet/Validate.csproj -v q
   with dotnet sh -c 'dotnet restore csharp/OpenApiUpgrade/OpenApiUpgrade.csproj -v q && dotnet restore csharp/OpenApiUpgrade.Cli/OpenApiUpgrade.Cli.csproj -v q'
 }
 
@@ -165,6 +170,8 @@ test_() {
     }
     console.log("YAML input: both CLIs match their JSON-input output");'
 
+  [ "${SKIP_PAYLOADS:-0}" = 1 ] || payloads_run
+
   [ "${SKIP_CODEGEN:-0}" = 1 ] && return 0
 
   echo "== codegen (openapi-generator $GENERATOR_VERSION)"
@@ -184,6 +191,32 @@ test_() {
   with node node test/codegen.mjs
 }
 
+# The payload step: payloads/*.yaml (and expect.json's samples) against our
+# upgrade and Scalar's, through Ajv (in Node), networknt (Java) and
+# JsonSchema.Net (.NET). Needs out/corpus, out/java and out/scalar.
+payloads_run() {
+  echo "== payloads through three validators"
+  with java mvn -q -B -f test/validators/java/pom.xml package
+  with dotnet dotnet publish test/validators/dotnet/Validate.csproj -c Release -o test/validators/dotnet/publish -v q -nologo
+  with node sh -c 'cd test && node payloads.mjs prepare'
+  with java java -jar test/validators/java/target/validate-networknt.jar out/payloads/cases.json out/payloads/networknt.json
+  with dotnet dotnet test/validators/dotnet/publish/validate-jsonschema-net.dll out/payloads/cases.json out/payloads/jsonschema-net.json
+  with node sh -c 'cd test && node payloads.mjs check'
+}
+
+# The payload step on its own: the corpus upgraded by the Java CLI (make test
+# checks the C# CLI gives the same), Scalar's upgrade, then the payloads.
+payloads() {
+  [ -d test/node_modules ] || install_node
+  build_java
+  with node node test/verify.mjs corpus
+  rm -rf out/java && mkdir -p out/java
+  with java sh -c 'set -e; for f in out/corpus/*.json; do
+    java -jar '"$JAR"' -q -o "out/java/$(basename "$f")" "$f"; done'
+  with node node test/verify.mjs scalar
+  payloads_run
+}
+
 step="${1:-}"
 [ $# -gt 0 ] && shift
 case "$step" in
@@ -193,5 +226,6 @@ case "$step" in
   run) run "$@" ;;
   version) version ;;
   dist) dist ;;
-  *) echo "usage: scripts/steps.sh install|build|test|run|version|dist [args...]" >&2; exit 2 ;;
+  payloads) payloads ;;
+  *) echo "usage: scripts/steps.sh install|build|test|run|version|dist|payloads [args...]" >&2; exit 2 ;;
 esac

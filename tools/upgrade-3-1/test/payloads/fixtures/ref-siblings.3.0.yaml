@@ -1,0 +1,63 @@
+# fixtures/ref-siblings.3.0.yaml: every way to put nullable (and prose) beside a $ref, for an object and an enum.
+- schema: /components/schemas/Account/properties/plainRef
+  accept: [{ line1: Main St 1 }]
+  reject: [null, { city: Ghent }]
+- schema: /components/schemas/Account/properties/directNullableString
+  accept: [null, x]
+  reject: [5]
+- schema: /components/schemas/Account/properties/allOfDescOnly
+  accept: [{ line1: Main St 1 }]
+  reject: [null]
+- schema: /components/schemas/Account/properties/allOfSiblings
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/allOfTypedSiblings
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }, x]
+- schema: /components/schemas/Account/properties/allOfTwoItems
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/allOfTwoItemsTyped
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/redoclyAllOfInline
+  accept: [null, { name: Ada, age: 36 }, {}]
+  reject: [{ name: 5 }, x]
+- schema: /components/schemas/Account/properties/oneOfNullBranch
+  why: "the null branch is {type: object, nullable: true, enum: [null]}: only null"
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/oneOfNullBranchNoEnum
+  why: >-
+    the null branch {type: object, nullable: true} accepts every object, so an
+    Address matches both branches and the oneOf rejects it; the 3.0 document
+    says the same, before any upgrade
+  accept: [null, { city: Ghent }]
+  reject: [{ line1: Main St 1 }, x]
+- schema: /components/schemas/Account/properties/anyOfNullBranchNoEnum
+  why: the same branch in an anyOf accepts any object
+  accept: [null, { line1: Main St 1 }, { city: Ghent }]
+  reject: [x]
+- schema: /components/schemas/Account/properties/oneOfSharedNull
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/componentNullable
+  why: a nullable component, referenced
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/inlineCopy
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Account/properties/enumAllOfSiblings
+  accept: [null, active]
+  reject: [archived]
+- schema: /components/schemas/Account/properties/enumAllOfTwoItemsTyped
+  accept: [null, active]
+  reject: [archived]
+- schema: /components/schemas/Account/properties/enumOneOfNullBranch
+  accept: [null, inactive]
+  reject: [archived]
+- schema: /components/schemas/Account/properties/enumComponentNullable
+  why: "a nullable enum component that already lists null"
+  accept: [null, active]
+  reject: [archived]

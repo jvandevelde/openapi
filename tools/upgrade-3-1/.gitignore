@@ -6,3 +6,7 @@ csharp/publish/
 csharp/*/bin/
 csharp/*/obj/
 dist/
+test/validators/java/target/
+test/validators/dotnet/bin/
+test/validators/dotnet/obj/
+test/validators/dotnet/publish/

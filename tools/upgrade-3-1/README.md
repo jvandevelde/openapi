@@ -402,6 +402,9 @@ The test checks these things:
    generichost) runs on our output and on Scalar's. Each property must be
    nullable exactly when the fixture says, and typed with the referenced
    component, not a synthesized model.
+11. **Payloads, through three validators.** Known JSON payloads must be
+    accepted or rejected as expected by each of the most-used 2020-12
+    validators for JavaScript, Java and .NET. See below.
 
 The fixture,
 [`test/fixtures/nullable-refs.3.0.yaml`](test/fixtures/nullable-refs.3.0.yaml), covers
@@ -468,16 +471,61 @@ accepts `[null]` and `{home: null}`. But neither generator writes
 `List<@Nullable Address>` or `List<Address?>`; both emit the same type as for a
 plain list. That is a limit of the generators, not of the upgrade.
 
+### Payloads through three validators
+
+[`test/payloads/`](test/payloads/) holds a file per fixture: 27 of the shared
+fixtures (those with `nullable`, `allOf`, `anyOf` or `oneOf`). The tool's own
+fixture takes its payloads from `expect.json`. Each file lists schemas by
+JSON Pointer, with payloads to accept and to reject:
+
+```yaml
+- schema: /components/schemas/Node/properties/billing
+  why: "1B: nullable in the allOf member beside the $ref"
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }, Main St 1]
+```
+
+[`test/payloads.mjs`](test/payloads.mjs) takes the schema at each pointer from
+the upgraded document. It copies the document's `components/schemas` into
+`$defs` and rewrites the `$ref`s to point there, so every validator gets the
+same self-contained draft 2020-12 schema. Every payload then goes through:
+
+| validator | language | version |
+|---|---|---|
+| [Ajv](https://ajv.js.org) | JavaScript | 8.20.0 |
+| [networknt json-schema-validator](https://github.com/networknt/json-schema-validator) | Java | 3.0.9 ([`test/validators/java`](test/validators/java)) |
+| [JsonSchema.Net](https://docs.json-everything.net/schema/basics/) | .NET | 9.7.0 ([`test/validators/dotnet`](test/validators/dotnet)) |
+
+All three treat `format` as an annotation, the 2020-12 default. On our
+upgrade, every validator must give every payload the expected answer. A
+disagreement fails the test, unless the payload's entry lists it under
+`known:` with the validator, its result and a reason. A `known` entry that no
+longer happens fails too. There are none today: across 460 payloads in 107
+schemas, the three validators agree.
+
+The same payloads also go through Scalar's upgrade, as a report and not a
+check: 28 get the other answer, and 45 more hit a schema a validator won't
+load (Ajv refuses a `nullable` with no `type`). Expectations follow the
+author's intent, so these are the cases where Scalar keeps 3.0.3's letter
+([Intent, and the letter of 3.0.3](#intent-and-the-letter-of-303)).
+`out/payloads/report.md` lists them payload by payload.
+
+`make test` runs this step last but one, before codegen; `SKIP_PAYLOADS=1`
+skips it. `make payloads` runs it on its own, upgrading the corpus with the
+Java CLI first, and CI runs it as a separate `payloads` job.
+
 ## Layout
 
 ```
 java/       OpenApi31Upgrader.java (the copyable unit), Cli.java, pom.xml
 csharp/     OpenApiUpgrade/ (the copyable unit, as a library), OpenApiUpgrade.Cli/
 test/       fixtures/ (the 3.0 fixture), expect.json, verify.mjs (corpus, parity,
-            Redocly and strict validation, --verify), codegen.mjs
-scripts/    steps.sh (build, verify, codegen, dist), docker.sh (the same in containers)
+            Redocly and strict validation, --verify), codegen.mjs,
+            payloads/ and payloads.mjs (known payloads), validators/ (the
+            networknt and JsonSchema.Net runners)
+scripts/    steps.sh (build, verify, payloads, codegen, dist), docker.sh (the same in containers)
 docs/       releasing.md
 feature-backlog/  proposals; PLAN.md lists them
 decision-records/ decisions, one per file
-Makefile    install, build, test, run, dist
+Makefile    install, build, test, run, dist, payloads
 ```

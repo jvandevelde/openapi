@@ -1,0 +1,16 @@
+# fixtures/union-nested.yaml: a oneOf whose first branch is itself a discriminated oneOf; an anyOf inside.
+- schema: /components/schemas/Drawing
+  why: an object that is both a Shape and a Label matches two branches of the outer oneOf
+  accept:
+    - { kind: circle, radius: 2 }
+    - { kind: composite, parts: [{ kind: circle, radius: 1 }, { kind: composite, parts: [] }], style: { colour: red } }
+    - { kind: composite, parts: [], style: { from: red, to: blue, angle: 90 } }
+    - { text: hello, anchor: middle }
+  reject:
+    - { kind: circle, radius: 2, text: hello }
+    - { kind: circle, radius: -1 }
+    - { kind: composite, parts: [{ kind: square }] }
+    - { kind: composite, parts: [], style: { from: red, to: blue, angle: 400 } }
+    - { kind: composite, parts: [], style: {} }
+    - { text: hello, anchor: left }
+    - null

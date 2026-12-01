@@ -1,0 +1,19 @@
+# fixtures/composition.yaml: allOf of two $refs and an inline part; a `not`.
+- schema: /components/schemas/Dog
+  why: allOf requires every part's required fields; the inline part's maxLength 60 narrows Identified's 100
+  accept:
+    - { id: 7c9e6679-7425-40de-944b-e07fc1f90ae7, createdAt: '2024-01-01T00:00:00Z', breed: beagle }
+    - { id: d1, createdAt: x, breed: collie, name: Rex, good: false }
+  reject:
+    - { id: d1, createdAt: x }
+    - { createdAt: x, breed: beagle }
+    - { id: d1, createdAt: x, breed: beagle, name: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }
+    - null
+- schema: /components/schemas/NotEmpty
+  why: "not: {enum: ['']} keeps rejecting the empty string"
+  accept:
+    - { value: x }
+    - {}
+  reject:
+    - { value: '' }
+    - { value: 5 }

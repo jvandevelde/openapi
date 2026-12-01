@@ -1,0 +1,12 @@
+# fixtures/union-depth-boundary.yaml: a discriminated union two levels down.
+- schema: /components/schemas/Root
+  accept:
+    - { outer: { kind: { id: a1, type: a, value: v } } }
+    - { outer: { kind: { id: b1, type: b, count: 3 } } }
+    - { outer: {} }
+    - {}
+  reject:
+    - { outer: { kind: { id: b1, type: b, count: '3' } } }
+    - { outer: { kind: { id: a1, type: a } } }
+    - { outer: { kind: { id: c1, type: c, value: v } } }
+    - { outer: null }

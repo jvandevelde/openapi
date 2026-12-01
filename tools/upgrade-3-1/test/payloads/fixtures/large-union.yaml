@@ -1,0 +1,11 @@
+# fixtures/large-union.yaml: a ten-branch discriminated oneOf.
+- schema: /components/schemas/LargeEvent
+  accept:
+    - { id: e1, kind: zeta }
+    - { id: e1, kind: alpha }
+    - { id: e1, kind: echo }
+  reject:
+    - { id: e1, kind: foxtrot }
+    - { kind: alpha }
+    - { id: e1 }
+    - null

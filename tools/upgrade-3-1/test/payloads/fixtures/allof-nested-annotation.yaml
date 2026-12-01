@@ -1,0 +1,11 @@
+# fixtures/allof-nested-annotation.yaml: annotation-only allOf members, nested up to three deep.
+- schema: /components/schemas/Widget
+  why: annotation members add no constraint; the Gauge underneath still applies
+  accept:
+    - { primary: { value: 1.5 } }
+    - { primary: { value: 1, unit: kPa }, secondary: { value: 2 }, legacy: { value: 3 }, deep: { value: 4 } }
+  reject:
+    - {}
+    - { primary: { unit: kPa } }
+    - { primary: { value: 1 }, deep: { value: '4' } }
+    - { primary: null }

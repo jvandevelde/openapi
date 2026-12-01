@@ -1,7 +1,7 @@
 # Standard tool targets: install, test, run (see the repo root README).
 # Needs JDK 21 with Maven, the .NET 10 SDK and Node 22. Without them,
 # scripts/docker.sh runs the same targets in containers.
-.PHONY: install build test run dist
+.PHONY: install build test run dist payloads
 
 IMPL ?= java
 
@@ -21,3 +21,8 @@ run:
 # The release files in dist/ (see docs/releasing.md).
 dist:
 	@scripts/steps.sh dist
+
+# Known payloads through Ajv, networknt and JsonSchema.Net against each upgraded
+# fixture, on its own. `make test` runs it too, unless SKIP_PAYLOADS=1.
+payloads:
+	@scripts/steps.sh payloads

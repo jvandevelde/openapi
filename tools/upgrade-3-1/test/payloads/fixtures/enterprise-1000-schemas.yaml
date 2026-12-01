@@ -1,0 +1,30 @@
+# fixtures/enterprise-1000-schemas.yaml: 1000 schemas; unions and a nullable label in a recursive tree.
+- schema: /components/schemas/AddressVariant
+  why: an anyOf with no discriminator; the country enum is reached through a $ref in every branch
+  accept:
+    - { street: Main St 1, city: Ghent, country: DE }
+    - { companyName: Acme, street: Main St 1, floor: "3" }
+    - { boxNumber: "12" }
+    - { street: Main St 1, city: Ghent, companyName: Acme }
+  reject:
+    - { street: Main St 1 }
+    - { boxNumber: "12", country: BE }
+    - {}
+    - null
+- schema: /components/schemas/ApprovalStep
+  accept:
+    - { id: s1, stepType: manager, managerId: m }
+    - { id: s1, stepType: committee, committeeName: c, quorum: 3 }
+    - { id: s1, stepType: auto, ruleName: r }
+  reject:
+    - { id: s1, stepType: committee, committeeName: c, quorum: 2.5 }
+    - { id: s1, stepType: auto }
+    - { id: s1, stepType: board, ruleName: r }
+- schema: /components/schemas/TreeNode
+  accept:
+    - { id: root }
+    - { id: root, label: null, children: [{ id: child, label: leaf, children: [] }] }
+  reject:
+    - { label: x }
+    - { id: root, label: 5 }
+    - { id: root, children: [{ label: null }] }

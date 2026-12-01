@@ -1,0 +1,13 @@
+# fixtures/union-cycle.yaml: a discriminated oneOf whose branches refer back to it.
+- schema: /components/schemas/Expr
+  why: each branch, nested through the cycle; kind picks exactly one branch
+  accept:
+    - { kind: literal, value: '1' }
+    - { kind: binary, op: add, left: { kind: literal, value: '1' }, right: { kind: binary, left: { kind: literal, value: '2' }, right: { kind: literal, value: '3' } } }
+  reject:
+    - { kind: literal }
+    - { kind: binary, left: { kind: literal, value: '1' } }
+    - { kind: binary, op: mod, left: { kind: literal, value: '1' }, right: { kind: literal, value: '2' } }
+    - { kind: binary, left: { kind: literal, value: '1' }, right: { kind: other } }
+    - { kind: unknown, value: '1' }
+    - null

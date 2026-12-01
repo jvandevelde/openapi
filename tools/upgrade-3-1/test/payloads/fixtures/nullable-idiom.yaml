@@ -1,0 +1,36 @@
+# fixtures/nullable-idiom.yaml: every 3.0 way of marking a reference nullable, as properties of Node.
+- schema: /components/schemas/Node/properties/parent
+  why: "1A: nullable on an allOf wrapper around a recursive $ref"
+  accept:
+    - null
+    - { id: root, parent: null }
+    - { id: leaf, parent: { id: root, parent: null } }
+  reject:
+    - { id: leaf }
+    - { id: leaf, parent: { id: root } }
+- schema: /components/schemas/Node/properties/billing
+  why: "1B: nullable in the allOf member beside the $ref"
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }, Main St 1]
+- schema: /components/schemas/Node/properties/settings
+  why: "nullable: false in the member: not nullable"
+  accept: [{ theme: dark }, {}]
+  reject: [null, { theme: 5 }]
+- schema: /components/schemas/Node/properties/shipping
+  why: a oneOf arm that is only nullable is "or null"
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Node/properties/pickup
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }, 5]
+- schema: /components/schemas/Node/properties/contact
+  accept: [null, { email: a@b.c }, { phone: '1' }]
+  reject: [{ email: a@b.c, phone: '1' }, {}]
+- schema: /components/schemas/Node/properties/typed
+  why: "a marker with a type (Redocly style) counts as the idiom"
+  accept: [null, { line1: Main St 1 }]
+  reject: [{ city: Ghent }]
+- schema: /components/schemas/Node/properties/disputed
+  why: "the wrapper's nullable: false wins over the member's true"
+  accept: [{ line1: Main St 1 }]
+  reject: [null, { city: Ghent }]

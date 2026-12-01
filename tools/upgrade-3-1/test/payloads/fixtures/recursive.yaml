@@ -1,0 +1,11 @@
+# fixtures/recursive.yaml: a directly and an indirectly recursive object; a nullable typed string.
+- schema: /components/schemas/Node
+  accept:
+    - { id: a }
+    - { id: a, label: null }
+    - { id: a, label: root, children: [{ id: b, children: [] }], owner: { name: o, rootNode: { id: c }, leaf: { value: 1 } } }
+  reject:
+    - { label: x }
+    - { id: a, children: [{ label: x }] }
+    - { id: a, owner: { rootNode: { id: c } } }
+    - { id: a, leaf: { value: 1.5 } }

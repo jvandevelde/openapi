@@ -1,0 +1,4 @@
+# fixtures/row-detail.yaml: one property with every annotation and constraint at once, nullable.
+- schema: /components/schemas/Field/properties/everything
+  accept: [null, abc, abcdefgh]
+  reject: [ab, abcdefghi, ABC, 5]

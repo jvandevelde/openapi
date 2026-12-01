@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Idea |
+| **Status** | Built (0.2.0): see the [decision records](#decisions) |
 | **Summary** | Make the tool more than a port of Scalar's upgrader: fix the nullable bugs Scalar has (nullable enums, `x-nullable`, the lost `example`), check the result (nullable intent kept, valid 3.1, with Redocly as an outside validator), write a note for every rewrite, write YAML, and rewrite the README to lead with what the tool guarantees. |
 | **Value / effort** | high / medium |
 | **Plan entry** | [PLAN.md, *Backlog*](../PLAN.md#backlog) |
@@ -67,9 +67,17 @@ Lead with the promise (nullable intent kept, generator-safe output, checked), th
 
 1 and 5 first: the enum fix alone is a clear "this gets it right, Scalar doesn't", and the README can then say so. Then 2 (Redocly in the tests is cheap; the nullable check is the bigger part), then 3 and 4.
 
-## Open questions
+## Decisions
 
-Ask these again, and record the answers as decision records, when work starts:
+Asked and answered 2026-12-01, when work started:
+
+- [Fix Scalar's nullable bugs, by default](../decision-records/2026-12-01T0242-fix-scalars-nullable-bugs-by-default.md)
+- [Check nullable intent on every upgrade](../decision-records/2026-12-01T0242-check-nullable-on-every-upgrade.md) (which also added `--verify`)
+- [Redocly's spec rules in the tests](../decision-records/2026-12-01T0242-redocly-spec-rules-in-tests.md)
+- [A note for every rewrite, and YAML output](../decision-records/2026-12-01T0242-notes-per-rewrite-and-yaml-output.md)
+- [README leads with guarantees](../decision-records/2026-12-01T0242-readme-leads-with-guarantees.md)
+
+## Open questions (as first written)
 
 - Nullable enum without a `type` (`{enum: [a, b], nullable: true}`): add `null` to `enum` too, or leave it with a `nullable-ignored` note as today?
 - `x-nullable` and `nullable` both present and disagreeing: which wins?

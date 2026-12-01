@@ -11,7 +11,7 @@ namespace OpenApiUpgrade
     /// <summary>Something the upgrade did, or could not do, at a place in the document.</summary>
     public sealed class UpgradeNote
     {
-        /// <summary>The two-item <c>allOf</c> idiom was rewritten.</summary>
+        /// <summary>A nullable <c>allOf</c> was rewritten; the same id as <see cref="UpgradeRule.NullableAllOf"/>.</summary>
         public const string NullableAllOf = "nullable-allof";
         /// <summary>The wrapper and a member of the idiom disagree about <c>nullable</c>; the wrapper won.</summary>
         public const string NullableDisputed = "nullable-disputed";
@@ -20,6 +20,13 @@ namespace OpenApiUpgrade
         /// the position is no longer nullable.
         /// </summary>
         public const string NullableIgnored = "nullable-ignored";
+        /// <summary>
+        /// The 3.0 document makes this schema nullable and the 3.1 schema rejects <c>null</c>: found by
+        /// <see cref="OpenApi31Upgrader.CheckNullable"/>.
+        /// </summary>
+        public const string NullableLost = "nullable-lost";
+        /// <summary>The kinds a check fails on: nullable intent that did not survive the upgrade.</summary>
+        public static readonly IReadOnlyCollection<string> Problems = new HashSet<string> { NullableIgnored, NullableLost };
 
         public UpgradeNote(string path, string kind, string message)
         {
@@ -28,8 +35,15 @@ namespace OpenApiUpgrade
             Message = message;
         }
 
-        /// <summary>A JSON Pointer into the upgraded document.</summary>
+        /// <summary>
+        /// A JSON Pointer to the schema the note is about: the same place in the input and the output, except an
+        /// <c>x-nullable</c> in an <c>allOf</c> member that the nullable <c>allOf</c> rule folds away.
+        /// </summary>
         public string Path { get; }
+        /// <summary>
+        /// A <see cref="UpgradeRule"/> id for a rewrite that rule made, or <see cref="NullableDisputed"/>,
+        /// <see cref="NullableIgnored"/> or <see cref="NullableLost"/>.
+        /// </summary>
         public string Kind { get; }
         public string Message { get; }
 
@@ -44,8 +58,12 @@ namespace OpenApiUpgrade
     {
         /// <summary>Ours: a nullable <c>allOf</c> in any 3.0 spelling, folded into the shape Scalar's rule finishes.</summary>
         public const string NullableAllOf = "nullable-allof";
+        /// <summary>Ours: <c>x-nullable</c>, read as <c>nullable</c> where there is none, and removed.</summary>
+        public const string XNullable = "x-nullable";
         /// <summary><c>nullable: true</c> beside a <c>type</c>, to <c>type: [X, 'null']</c>.</summary>
         public const string NullableType = "nullable-type";
+        /// <summary>Ours: <c>null</c> added to the <c>enum</c> of a nullable schema, which would otherwise reject it.</summary>
+        public const string NullableEnum = "nullable-enum";
         /// <summary><c>nullable: true</c> beside a bare <c>$ref</c>, to <c>anyOf: [$ref, null]</c>.</summary>
         public const string NullableRef = "nullable-ref";
         /// <summary><c>nullable: true</c> beside an untyped <c>allOf</c>, to <c>anyOf: [..., null]</c>.</summary>
@@ -54,7 +72,7 @@ namespace OpenApiUpgrade
         public const string NullableUnionArm = "nullable-union-arm";
         /// <summary>A boolean <c>exclusiveMinimum</c>/<c>exclusiveMaximum</c>, to a number or removed.</summary>
         public const string ExclusiveBound = "exclusive-bound";
-        /// <summary><c>example</c>, to <c>examples</c>.</summary>
+        /// <summary><c>example</c>, to <c>examples</c>; beside a nullable <c>$ref</c> too, which Scalar skips.</summary>
         public const string Example = "example";
         /// <summary><c>format: binary</c>, to <c>contentMediaType</c> or nothing.</summary>
         public const string FormatBinary = "format-binary";
@@ -66,19 +84,21 @@ namespace OpenApiUpgrade
         /// <summary>Every rule, in the order the report lists them.</summary>
         public static readonly IReadOnlyList<string> All = new[]
         {
-            NullableAllOf, NullableType, NullableRef, NullableAllOfWrapper, NullableUnionArm, ExclusiveBound, Example,
-            FormatBinary, FormatBase64, XWebhooks,
+            NullableAllOf, XNullable, NullableType, NullableEnum, NullableRef, NullableAllOfWrapper, NullableUnionArm,
+            ExclusiveBound, Example, FormatBinary, FormatBase64, XWebhooks,
         };
     }
 
     /// <summary>
-    /// Upgrades an OpenAPI 3.0.x document to 3.1.1.
+    /// Upgrades an OpenAPI 3.0.x document to 3.1.1, keeping every nullable schema nullable, and checks that it did.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A port of Scalar's <c>upgradeFromThreeToThreeOne</c> (<c>@scalar/openapi-upgrader</c> 0.4.6), rule for
-    /// rule, plus one rule Scalar does not have: the two-item <c>allOf</c> that 3.0 documents use to make a
-    /// referenced schema nullable,
+    /// Built on Scalar's <c>upgradeFromThreeToThreeOne</c> (<c>@scalar/openapi-upgrader</c> 0.4.6), rule for
+    /// rule, with its nullable bugs fixed: an <c>enum</c> gets <c>null</c> when the schema becomes nullable,
+    /// <c>x-nullable</c> is read as <c>nullable</c>, and an <c>example</c> beside a nullable <c>$ref</c> becomes
+    /// <c>examples</c> like everywhere else. And one rule Scalar does not have: the two-item <c>allOf</c> that 3.0
+    /// documents use to make a referenced schema nullable,
     /// </para>
     /// <code>
     /// allOf:
@@ -91,6 +111,10 @@ namespace OpenApiUpgrade
     /// <c>nullable</c> behind as a keyword 3.1 does not have, so the field silently stops being nullable. The
     /// same rule covers <c>nullable</c> on a wrapper that also has a <c>type</c>, and on a wrapper whose prose is
     /// in a member: every nullable <c>allOf</c> comes out as <c>anyOf: [X, {type: 'null'}]</c>.
+    /// </para>
+    /// <para>
+    /// Every upgrade ends with <see cref="CheckNullable"/>: each schema the 3.0 document made nullable must accept
+    /// <c>null</c> in the result, by JSON Schema's rules. It also checks a document another tool upgraded.
     /// </para>
     /// <para>
     /// Depends only on System.Text.Json, in the box from .NET 8 (<c>JsonNode.GetValueKind</c>). The input is not modified; the
@@ -107,8 +131,9 @@ namespace OpenApiUpgrade
         /// instance.
         /// </summary>
         /// <param name="notes">
-        /// Receives an <see cref="UpgradeNote"/> for each rewrite of the idiom and each <c>nullable</c> that could
-        /// not be carried over; may be null.
+        /// Receives an <see cref="UpgradeNote"/> for each rewrite, each <c>nullable</c> that could not be carried
+        /// over, and each nullable schema the result rejects <c>null</c> at (<see cref="UpgradeNote.Problems"/> are
+        /// the last two); may be null.
         /// </param>
         /// <param name="rules">
         /// Incremented, by <see cref="UpgradeRule"/> id, each time a rule fires; may be null. A rule that never
@@ -120,9 +145,12 @@ namespace OpenApiUpgrade
             var version = AsString(root["openapi"]);
             if (version == null || !version.StartsWith("3.0", StringComparison.Ordinal)) return document;
 
-            var copy = (JsonObject)root.DeepClone();
+            var context = new Context(notes ?? new List<UpgradeNote>(), rules);
+            var copy = ReadXNullable(root, new List<string>(), context);
             copy["openapi"] = TargetVersion;
-            return Traverse(copy, new List<string>(), new Context(notes ?? new List<UpgradeNote>(), rules));
+            var upgraded = Traverse(copy, new List<string>(), context);
+            foreach (var note in CheckNullable(root, upgraded)) context.Notes.Add(note);
+            return upgraded;
         }
 
         /// <summary>Parses, upgrades and serializes a JSON document.</summary>
@@ -144,11 +172,15 @@ namespace OpenApiUpgrade
             public ICollection<UpgradeNote> Notes { get; }
             public IDictionary<string, int> Rules { get; }
 
-            public void Fired(string rule)
+            /// <summary>Counts a firing of <paramref name="rule"/> and notes it, with the rule id as the note's kind.</summary>
+            public void Fired(string rule, List<string> path, string message)
             {
-                if (Rules == null) return;
-                Rules.TryGetValue(rule, out var count);
-                Rules[rule] = count + 1;
+                if (Rules != null)
+                {
+                    Rules.TryGetValue(rule, out var count);
+                    Rules[rule] = count + 1;
+                }
+                Notes.Add(new UpgradeNote(Pointer(path), rule, message));
             }
         }
 
@@ -188,6 +220,69 @@ namespace OpenApiUpgrade
                 }
             }
             return ApplyChanges(result, path, context);
+        }
+
+        // -- x-nullable (not in Scalar) -------------------------------------------------------------
+
+        /// <summary>
+        /// A copy of <paramref name="node"/> with every schema's <c>x-nullable</c> read as <c>nullable</c>, so the
+        /// rules after it see one keyword. <c>x-nullable: true</c> becomes <c>nullable: true</c> in its place when
+        /// there is no <c>nullable</c>; <c>x-nullable: false</c> goes, as does any <c>x-nullable</c> beside a
+        /// <c>nullable</c>, which wins (with a <see cref="UpgradeNote.NullableDisputed"/> note when they disagree).
+        /// Swagger 2 converters and some generators write it; 3.0 and 3.1 both ignore it.
+        /// </summary>
+        private static JsonObject ReadXNullable(JsonObject node, List<string> path, Context context)
+        {
+            var schema = IsSchemaPath(path) && !IsInsideDataValue(path) && !IsNamedSchemaMap(path);
+            var output = new JsonObject();
+            foreach (var entry in node)
+            {
+                var childPath = Append(path, entry.Key);
+                var xNullable = entry.Key == "x-nullable" ? AsBool(entry.Value) : null;
+                if (schema && xNullable != null)
+                {
+                    var nullable = AsBool(node["nullable"]);
+                    if (nullable != null)
+                    {
+                        if (nullable != xNullable)
+                        {
+                            context.Notes.Add(new UpgradeNote(Pointer(path), UpgradeNote.NullableDisputed,
+                                $"nullable: {Lower(nullable.Value)} and x-nullable: {Lower(xNullable.Value)} disagree; nullable wins"));
+                        }
+                        context.Fired(UpgradeRule.XNullable, path, "x-nullable removed beside nullable");
+                    }
+                    else if (xNullable == true)
+                    {
+                        output["nullable"] = true;
+                        context.Fired(UpgradeRule.XNullable, path, "x-nullable: true read as nullable: true");
+                    }
+                    else
+                    {
+                        context.Fired(UpgradeRule.XNullable, path, "x-nullable: false removed");
+                    }
+                    continue;
+                }
+                switch (entry.Value)
+                {
+                    case JsonArray items:
+                        var copy = new JsonArray();
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            copy.Add(items[i] is JsonObject item
+                                ? ReadXNullable(item, Append(childPath, i.ToString()), context)
+                                : items[i]?.DeepClone());
+                        }
+                        output[entry.Key] = copy;
+                        break;
+                    case JsonObject child:
+                        output[entry.Key] = ReadXNullable(child, childPath, context);
+                        break;
+                    default:
+                        output[entry.Key] = entry.Value?.DeepClone();
+                        break;
+                }
+            }
+            return output;
         }
 
         // -- nullable allOf (not in Scalar) ---------------------------------------------------------
@@ -230,38 +325,14 @@ namespace OpenApiUpgrade
         private static JsonObject RewriteNullableAllOf(JsonObject schema, List<string> path, Context context)
         {
             if (IsInsideDataValue(path)) return null;
-            if (!(schema["allOf"] is JsonArray allOf)) return null;
-            var type = AsString(schema["type"]);
-            if (schema.ContainsKey("type") && type == null) return null;
-            foreach (var entry in schema)
-            {
-                var key = entry.Key;
-                if (key != "allOf" && key != "nullable" && key != "type"
-                    && !AnnotationKeywords.Contains(key) && !key.StartsWith("x-", StringComparison.Ordinal))
-                    return null;
-            }
-
-            var structural = new List<JsonObject>();
-            var markers = new List<JsonObject>();
-            foreach (var member in allOf)
-            {
-                if (!(member is JsonObject map)) return null;
-                if (IsMarker(map)) markers.Add(map);
-                else structural.Add(map);
-            }
-            if (structural.Count == 0) return null;
-            var wrapperNullable = AsBool(schema["nullable"]);
-            bool? memberNullable = null;
-            foreach (var marker in markers)
-            {
-                var declared = AsBool(marker["nullable"]);
-                if (declared != null) memberNullable = declared;
-            }
-            if (wrapperNullable == null && memberNullable == null) return null;
-            if (wrapperNullable == null && structural.Count > 1) return null;
-            if (markers.Count == 0 && type == null) return null;
-            var nullable = wrapperNullable ?? memberNullable.Value;
-            if (markers.Count == 0 && !nullable) return null;
+            var idiom = FindIdiom(schema);
+            if (idiom == null) return null;
+            var structural = idiom.Structural;
+            var markers = idiom.Markers;
+            var wrapperNullable = idiom.WrapperNullable;
+            var memberNullable = idiom.MemberNullable;
+            var type = idiom.Type;
+            var nullable = idiom.Nullable;
 
             var pointer = Pointer(path);
             if (wrapperNullable != null && memberNullable != null && wrapperNullable != memberNullable)
@@ -294,13 +365,61 @@ namespace OpenApiUpgrade
             }
             if (nullable) output["nullable"] = true;
             output["allOf"] = members;
-            context.Fired(UpgradeRule.NullableAllOf);
-
-            context.Notes.Add(new UpgradeNote(pointer, UpgradeNote.NullableAllOf, nullable
+            context.Fired(UpgradeRule.NullableAllOf, path, nullable
                 ? "nullable allOf rewritten as anyOf [member, {type: null}]"
-                : "allOf member with nullable: false folded into the wrapper; not nullable"));
+                : "allOf member with nullable: false folded into the wrapper; not nullable");
             return output;
         }
+
+        /// <summary>A nullable <c>allOf</c> the rule rewrites: its members split, and what each side says about nullable.</summary>
+        private sealed class Idiom
+        {
+            public List<JsonObject> Structural { get; } = new List<JsonObject>();
+            public List<JsonObject> Markers { get; } = new List<JsonObject>();
+            public bool? WrapperNullable { get; set; }
+            public bool? MemberNullable { get; set; }
+            public string Type { get; set; }
+            public bool Nullable { get; set; }
+        }
+
+        /// <summary>The nullable <c>allOf</c> in <paramref name="schema"/>, if the rule rewrites it; else null.</summary>
+        private static Idiom FindIdiom(JsonObject schema)
+        {
+            if (!(schema["allOf"] is JsonArray allOf)) return null;
+            var idiom = new Idiom { Type = AsString(schema["type"]) };
+            if (schema.ContainsKey("type") && idiom.Type == null) return null;
+            foreach (var entry in schema)
+            {
+                var key = entry.Key;
+                if (key != "allOf" && key != "nullable" && key != "type"
+                    && !AnnotationKeywords.Contains(key) && !key.StartsWith("x-", StringComparison.Ordinal))
+                    return null;
+            }
+
+            foreach (var member in allOf)
+            {
+                if (!(member is JsonObject map)) return null;
+                if (IsMarker(map)) idiom.Markers.Add(map);
+                else idiom.Structural.Add(map);
+            }
+            if (idiom.Structural.Count == 0) return null;
+            idiom.WrapperNullable = NullableOf(schema);
+            // The last marker to declare it, as later members override earlier ones.
+            foreach (var marker in idiom.Markers)
+            {
+                var declared = NullableOf(marker);
+                if (declared != null) idiom.MemberNullable = declared;
+            }
+            if (idiom.WrapperNullable == null && idiom.MemberNullable == null) return null;
+            if (idiom.WrapperNullable == null && idiom.Structural.Count > 1) return null;
+            if (idiom.Markers.Count == 0 && idiom.Type == null) return null;
+            idiom.Nullable = idiom.WrapperNullable ?? idiom.MemberNullable.Value;
+            if (idiom.Markers.Count == 0 && !idiom.Nullable) return null;
+            return idiom;
+        }
+
+        /// <summary><c>nullable</c>, or else <c>x-nullable</c>: what a 3.0 schema says.</summary>
+        private static bool? NullableOf(JsonObject schema) => AsBool(schema["nullable"]) ?? AsBool(schema["x-nullable"]);
 
         /// <summary>A member that only annotates: <c>nullable</c>, at most a plain <c>type</c>, annotations and extensions.</summary>
         private static bool IsMarker(JsonObject member)
@@ -327,14 +446,20 @@ namespace OpenApiUpgrade
             // 0. Bail out inside data values (example, default, const, enum). These hold user data, not a schema.
             if (IsInsideDataValue(path)) return schema;
 
-            // 1. Handle nullable types.
+            // 1. Handle nullable types. An `enum` gets `null` too, or it still rejects it (not in Scalar).
             if (schema.ContainsKey("type") && AsBool(schema["nullable"]) == true)
             {
                 schema["type"] = new JsonArray(schema["type"]?.DeepClone(), "null");
                 schema.Remove("nullable");
-                context.Fired(UpgradeRule.NullableType);
+                context.Fired(UpgradeRule.NullableType, path, "nullable: true moved into type as 'null'");
+                if (schema["enum"] is JsonArray values && !values.Any(value => value == null))
+                {
+                    schema["enum"] = WithNull(values);
+                    context.Fired(UpgradeRule.NullableEnum, path, "null added to enum, which would otherwise reject it");
+                }
             }
             // 1b. Handle nullable `$ref` patterns: `nullable: true` beside a `$ref`, or beside an `allOf` wrapping one.
+            // Scalar returns here, so the steps below miss these schemas; they carry on (not in Scalar).
             else if (AsBool(schema["nullable"]) == true && !schema.ContainsKey("type"))
             {
                 var reference = AsString(schema["$ref"]);
@@ -342,10 +467,10 @@ namespace OpenApiUpgrade
                 {
                     var output = Without(schema, "nullable", "$ref");
                     output["anyOf"] = NullUnion(new JsonObject { ["$ref"] = reference });
-                    context.Fired(UpgradeRule.NullableRef);
-                    return output;
+                    context.Fired(UpgradeRule.NullableRef, path, "nullable $ref rewritten as anyOf [$ref, {type: null}]");
+                    schema = output;
                 }
-                if (schema["allOf"] is JsonArray allOf)
+                else if (schema["allOf"] is JsonArray allOf)
                 {
                     var output = Without(schema, "nullable", "allOf");
                     // A single-member `allOf` unwraps so the union reads `anyOf: [<member>, {type: 'null'}]`.
@@ -353,15 +478,29 @@ namespace OpenApiUpgrade
                         ? allOf[0]?.DeepClone()
                         : new JsonObject { ["allOf"] = allOf.DeepClone() };
                     output["anyOf"] = NullUnion(baseSchema);
-                    context.Fired(UpgradeRule.NullableAllOfWrapper);
-                    return output;
+                    context.Fired(UpgradeRule.NullableAllOfWrapper, path, "nullable allOf rewritten as anyOf [..., {type: null}]");
+                    schema = output;
                 }
                 // A union arm that says nothing but `nullable: true` is how some 3.0 exporters spell "or null".
-                if (IsUnionArm(path) && IsNullableOnly(schema))
+                else if (IsUnionArm(path) && IsNullableOnly(schema))
                 {
                     schema.Remove("nullable");
                     schema["type"] = "null";
-                    context.Fired(UpgradeRule.NullableUnionArm);
+                    context.Fired(UpgradeRule.NullableUnionArm, path, "union arm with only nullable: true rewritten as {type: null}");
+                }
+                // An untyped `enum`: the list is the whole constraint, so `null` goes into it (not in Scalar).
+                else if (schema["enum"] is JsonArray values)
+                {
+                    schema.Remove("nullable");
+                    if (values.Any(value => value == null))
+                    {
+                        context.Fired(UpgradeRule.NullableEnum, path, "nullable: true removed; enum already lists null");
+                    }
+                    else
+                    {
+                        schema["enum"] = WithNull(values);
+                        context.Fired(UpgradeRule.NullableEnum, path, "nullable: true read as null added to enum");
+                    }
                 }
                 else
                 {
@@ -372,8 +511,8 @@ namespace OpenApiUpgrade
             }
 
             // 2. Handle exclusiveMinimum and exclusiveMaximum.
-            ExclusiveBound(schema, "exclusiveMinimum", "minimum", context);
-            ExclusiveBound(schema, "exclusiveMaximum", "maximum", context);
+            ExclusiveBound(schema, "exclusiveMinimum", "minimum", path, context);
+            ExclusiveBound(schema, "exclusiveMaximum", "maximum", path, context);
 
             // 3. Handle examples. Skip inside an examples map, and where `example` is a member name.
             var insideExamplesMap = false;
@@ -388,11 +527,12 @@ namespace OpenApiUpgrade
             if (schema.ContainsKey("example") && !insideExamplesMap && !IsNamedSchemaMap(path))
             {
                 var example = schema["example"]?.DeepClone();
-                schema["examples"] = IsSchemaPath(path)
+                var inSchema = IsSchemaPath(path);
+                schema["examples"] = inSchema
                     ? (JsonNode)new JsonArray(example)
                     : new JsonObject { ["default"] = new JsonObject { ["value"] = example } };
                 schema.Remove("example");
-                context.Fired(UpgradeRule.Example);
+                context.Fired(UpgradeRule.Example, path, inSchema ? "example rewritten as examples: [example]" : "example rewritten as examples.default.value");
             }
 
             // 4. Handle older formats.
@@ -404,10 +544,12 @@ namespace OpenApiUpgrade
                 if (format == "binary")
                 {
                     // Raw binary is outside JSON Schema's types, including nullable type unions.
-                    context.Fired(UpgradeRule.FormatBinary);
                     var binary = Without(rest, "type");
                     var size = path.Count;
                     var hasMediaType = size >= 3 && path[size - 1] == "schema" && path[size - 3] == "content";
+                    context.Fired(UpgradeRule.FormatBinary, path, hasMediaType
+                        ? "type: string, format: binary removed; the media type says what the bytes are"
+                        : "type: string, format: binary rewritten as contentMediaType: application/octet-stream");
                     if (hasMediaType) return binary;
                     var output = new JsonObject { ["contentMediaType"] = "application/octet-stream" };
                     foreach (var entry in binary) output[entry.Key] = entry.Value?.DeepClone();
@@ -415,7 +557,7 @@ namespace OpenApiUpgrade
                 }
                 if (format == "base64" || format == "byte")
                 {
-                    context.Fired(UpgradeRule.FormatBase64);
+                    context.Fired(UpgradeRule.FormatBase64, path, $"format: {format} rewritten as contentEncoding: base64");
                     rest["contentEncoding"] = "base64";
                     return rest;
                 }
@@ -426,25 +568,143 @@ namespace OpenApiUpgrade
             {
                 schema["webhooks"] = schema["x-webhooks"]?.DeepClone();
                 schema.Remove("x-webhooks");
-                context.Fired(UpgradeRule.XWebhooks);
+                context.Fired(UpgradeRule.XWebhooks, path, "x-webhooks renamed webhooks");
             }
             return schema;
         }
 
-        private static void ExclusiveBound(JsonObject schema, string exclusive, string bound, Context context)
+        private static void ExclusiveBound(JsonObject schema, string exclusive, string bound, List<string> path, Context context)
         {
             var flag = AsBool(schema[exclusive]);
             if (flag == true && schema.ContainsKey(bound))
             {
                 schema[exclusive] = schema[bound]?.DeepClone();
                 schema.Remove(bound);
-                context.Fired(UpgradeRule.ExclusiveBound);
+                context.Fired(UpgradeRule.ExclusiveBound, path, $"{exclusive}: true rewritten as {exclusive} with the {bound}'s value");
             }
             else if (flag != null)
             {
                 schema.Remove(exclusive);
-                context.Fired(UpgradeRule.ExclusiveBound);
+                context.Fired(UpgradeRule.ExclusiveBound, path, $"{exclusive}: {Lower(flag.Value)} removed" + (flag.Value ? $" (no {bound} beside it)" : ""));
             }
+        }
+
+        // -- the nullable check (not in Scalar) -----------------------------------------------------
+
+        /// <summary>
+        /// Checks <paramref name="upgraded"/> (3.1) against <paramref name="original"/> (3.0): every schema the 3.0
+        /// document makes nullable must accept <c>null</c> in the 3.1 one, by JSON Schema's rules (<c>type</c>,
+        /// <c>enum</c>, <c>const</c>, <c>$ref</c>, <c>allOf</c>, <c>anyOf</c>, <c>oneOf</c>, <c>not</c>). A schema is
+        /// nullable in 3.0 when it says <c>nullable: true</c> (or <c>x-nullable: true</c> with no <c>nullable</c>),
+        /// or when it is a nullable <c>allOf</c> the rule rewrites. <see cref="Upgrade(JsonNode, ICollection{UpgradeNote}, IDictionary{string, int})"/>
+        /// runs this on its own result; it works on any upgrader's.
+        /// </summary>
+        /// <returns>A <see cref="UpgradeNote.NullableLost"/> note at each schema that lost it, at its place in <paramref name="upgraded"/>.</returns>
+        public static IReadOnlyList<UpgradeNote> CheckNullable(JsonNode original, JsonNode upgraded)
+        {
+            var lost = new List<UpgradeNote>();
+            if (!(original is JsonObject source) || !(upgraded is JsonObject result)) return lost;
+            // The only rule that moves schemas: a root x-webhooks becomes webhooks.
+            var webhooksMoved = source.ContainsKey("x-webhooks") && !result.ContainsKey("x-webhooks");
+            NullableSchemas(source, new List<string>(), path =>
+            {
+                var at = path;
+                if (webhooksMoved && at[0] == "x-webhooks") at = new List<string>(at) { [0] = "webhooks" };
+                if (!TryResolve(result, at, out var node))
+                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "nullable in 3.0, and missing from the upgraded document"));
+                else if (!AcceptsNull(node, result, new HashSet<string>()))
+                    lost.Add(new UpgradeNote(Pointer(at), UpgradeNote.NullableLost, "nullable in 3.0, and the 3.1 schema rejects null"));
+            });
+            return lost;
+        }
+
+        /// <summary>Calls <paramref name="found"/> with the path of each schema in <paramref name="node"/> that 3.0 makes nullable.</summary>
+        private static void NullableSchemas(JsonObject node, List<string> path, Action<List<string>> found)
+        {
+            // The members a nullable allOf folds into its wrapper, which they no longer exist apart from.
+            var folded = new List<JsonObject>();
+            if (IsSchemaPath(path) && !IsInsideDataValue(path) && !IsNamedSchemaMap(path))
+            {
+                var idiom = FindIdiom(node);
+                if (NullableOf(node) == true || (idiom != null && idiom.Nullable)) found(path);
+                if (idiom != null) folded = idiom.Markers;
+            }
+            foreach (var entry in node)
+            {
+                var childPath = Append(path, entry.Key);
+                if (entry.Value is JsonObject map)
+                {
+                    NullableSchemas(map, childPath, found);
+                }
+                else if (entry.Value is JsonArray items)
+                {
+                    for (var i = 0; i < items.Count; i++)
+                    {
+                        if (items[i] is JsonObject item && !(entry.Key == "allOf" && folded.Any(marker => ReferenceEquals(marker, item))))
+                            NullableSchemas(item, Append(childPath, i.ToString()), found);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Whether a 3.1 schema accepts <c>null</c>. A <c>$ref</c> outside the document, or in a cycle, counts as yes.</summary>
+        private static bool AcceptsNull(JsonNode schema, JsonObject root, HashSet<string> following)
+        {
+            var accepts = AsBool(schema);
+            if (accepts != null) return accepts.Value;
+            if (!(schema is JsonObject map)) return true;
+            var reference = AsString(map["$ref"]);
+            if (reference != null && reference.StartsWith("#", StringComparison.Ordinal) && following.Add(reference))
+            {
+                var target = TryResolve(root, ParsePointer(reference.Substring(1)), out var found) ? found : null;
+                var ok = target == null || AcceptsNull(target, root, following);
+                following.Remove(reference);
+                if (!ok) return false;
+            }
+            var type = map["type"];
+            var name = AsString(type);
+            if (name != null && name != "null") return false;
+            if (type is JsonArray types && !types.Any(t => AsString(t) == "null")) return false;
+            if (map["enum"] is JsonArray values && !values.Any(value => value == null)) return false;
+            if (map.ContainsKey("const") && map["const"] != null) return false;
+            if (map["allOf"] is JsonArray all && all.Any(member => !AcceptsNull(member, root, following))) return false;
+            foreach (var union in new[] { "anyOf", "oneOf" })
+            {
+                if (map[union] is JsonArray arms && arms.Count > 0 && !arms.Any(arm => AcceptsNull(arm, root, following))) return false;
+            }
+            return !(map.ContainsKey("not") && AcceptsNull(map["not"], root, following));
+        }
+
+        /// <summary>The value at <paramref name="path"/> in <paramref name="root"/>, which may be JSON null.</summary>
+        private static bool TryResolve(JsonObject root, List<string> path, out JsonNode node)
+        {
+            node = root;
+            foreach (var segment in path)
+            {
+                if (node is JsonObject map && map.ContainsKey(segment))
+                {
+                    node = map[segment];
+                }
+                else if (node is JsonArray items && segment.Length < 10 && Index.IsMatch(segment) && int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture) < items.Count)
+                {
+                    node = items[int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture)];
+                }
+                else
+                {
+                    node = null;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>RFC 6901, the part after <c>#</c>.</summary>
+        private static List<string> ParsePointer(string pointer)
+        {
+            var output = new List<string>();
+            if (pointer.Length == 0) return output;
+            foreach (var segment in pointer.Substring(1).Split('/')) output.Add(segment.Replace("~1", "/").Replace("~0", "~"));
+            return output;
         }
 
         // -- Scalar's path predicates ---------------------------------------------------------------
@@ -535,6 +795,13 @@ namespace OpenApiUpgrade
         // -- helpers --------------------------------------------------------------------------------
 
         private static JsonArray NullUnion(JsonNode baseSchema) => new JsonArray(baseSchema, new JsonObject { ["type"] = "null" });
+
+        private static JsonArray WithNull(JsonArray values)
+        {
+            var output = (JsonArray)values.DeepClone();
+            output.Add(null);
+            return output;
+        }
 
         private static JsonObject Without(JsonObject map, params string[] keys)
         {

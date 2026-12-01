@@ -115,6 +115,11 @@ components:
         - mapInline
         - mapOfNullable
         - mapTypedWrapper
+        - enumInlineNullable
+        - enumUntypedNullable
+        - objXNullable
+        - textXNullable
+        - obj1AExample
       properties:
 
         # -- objects ---------------------------------------------------------
@@ -294,3 +299,30 @@ components:
           description: Addresses by label
           allOf:
             - $ref: '#/components/schemas/AddressMap'
+
+        # -- Scalar's other nullable bugs ------------------------------------
+        # A nullable inline enum. Scalar writes type: [string, 'null'] and
+        # keeps the enum, which still rejects null.
+        enumInlineNullable:
+          type: string
+          enum: [active, inactive]
+          nullable: true
+        # The same with no type: the enum is the whole constraint.
+        enumUntypedNullable:
+          enum: [active, inactive]
+          nullable: true
+        # Swagger 2's x-nullable, as converters write it. Scalar ignores it.
+        objXNullable:
+          x-nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+        textXNullable:
+          type: string
+          x-nullable: true
+        # An example beside a nullable $ref. Scalar's rule returns before
+        # its example rule, so example stays example.
+        obj1AExample:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Address'
+          example: { line1: 1 Main St }

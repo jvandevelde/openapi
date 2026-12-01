@@ -8,4 +8,4 @@ Short entries only; each links to its proposal in [feature-backlog/](feature-bac
 
 | Idea | Why it's worth having | Value / effort | Status |
 |---|---|---|---|
-| [Beyond Scalar](feature-backlog/beyond-scalar.md): fix Scalar's nullable-enum, `x-nullable` and `example` bugs; check the result (nullable intent kept, valid 3.1 by Redocly); a note per rewrite; YAML output; a README led by guarantees | Today the tool reads as a copy of Scalar's with one patch. These make it the upgrader that keeps nullable fields nullable, and checks that it did | high / medium | Idea |
+| [Beyond Scalar](feature-backlog/beyond-scalar.md): fix Scalar's nullable-enum, `x-nullable` and `example` bugs; check the result (nullable intent kept, valid 3.1 by Redocly); a note per rewrite; YAML output; a README led by guarantees | The tool read as a copy of Scalar's with one patch. These make it the upgrader that keeps nullable fields nullable, and checks that it did | high / medium | Built (0.2.0) |

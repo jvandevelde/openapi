@@ -7,7 +7,7 @@
   <groupId>openapi.upgrade</groupId>
   <artifactId>openapi-upgrade</artifactId>
   <!-- The tool's version: keep it equal to <Version> in the C# CLI's project (the tests check). -->
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <packaging>jar</packaging>
   <description>OpenAPI 3.0 to 3.1 upgrader: a port of Scalar's, plus the two-item allOf nullable idiom.</description>
 

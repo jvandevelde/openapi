@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Checks the C# and Java upgraders against each other, against Scalar, and against expect.json.",
   "devDependencies": {
+    "@redocly/openapi-core": "2.78.0",
     "@scalar/openapi-parser": "0.29.18",
     "@scalar/openapi-upgrader": "0.4.6",
     "ajv": "8.20.0",

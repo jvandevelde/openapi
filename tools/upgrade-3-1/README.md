@@ -1,13 +1,36 @@
 # openapi-upgrade
 
-Upgrades OpenAPI 3.0 documents to 3.1, in C# and in Java.
+Upgrades OpenAPI 3.0 documents to 3.1, in Java and C#, **carrying every field
+the author marked nullable into 3.1, and checking that it did.**
 
-It is a rule-for-rule port of Scalar's 3.0 → 3.1 upgrader
-(`upgradeFromThreeToThreeOne`, `@scalar/openapi-upgrader` 0.4.6) plus one rule
-Scalar lacks: **every nullable `allOf` comes out as
-`anyOf: [X, {type: 'null'}]`**, whether the `nullable` sits on the wrapper or in
-a member. The common case is the two-item `allOf`, the way most hand-written
-3.0 documents make a referenced schema nullable:
+- **The author's intent, said plainly.** By the letter of 3.0.3, `nullable`
+  only adds `null` to a `type` in the same schema. Authors use it more widely:
+  beside an `enum`, in an `allOf` member next to a `$ref`, on a wrapper around
+  a `$ref`, or as Swagger 2's `x-nullable`. Generators read those as nullable.
+  An upgrader that follows the letter, as Scalar's does, turns them into 3.1
+  schemas that reject `null`. This one rewrites each into a 3.1 form that says
+  "or null" outright. See [Intent, and the letter of 3.0.3](#intent-and-the-letter-of-303).
+- **Checked on every upgrade.** After rewriting, the upgrader checks by JSON
+  Schema's rules that each schema the 3.0 document marks nullable accepts
+  `null` in the result. `--check` fails the build when one doesn't, and
+  `--verify` runs the same check on a document another tool upgraded.
+- **Generator-safe.** A nullable reference becomes
+  `anyOf: [{$ref: X}, {type: 'null'}]`, so openapi-generator types the
+  property as `@Nullable Address` in Java and `Address?` in C#, reusing the
+  referenced type rather than generating a wrapper model.
+- **Valid 3.1.** Across a corpus of 51 documents, the output passes Redocly's
+  structural rules and Scalar's validator.
+- **One file, no dependencies,** to copy into a Java 21+ or .NET 8+ project,
+  with CLIs that read JSON or YAML and write JSON or YAML.
+
+Every other rewrite is the same as Scalar's upgrader's
+(`@scalar/openapi-upgrader` 0.4.6), and a test holds it to that. The
+differences are listed under [Compatibility with Scalar](#compatibility-with-scalar).
+
+## What it rewrites
+
+The common case is the two-item `allOf`, the way most hand-written 3.0
+documents make a referenced schema nullable:
 
 ```yaml
 billingAddress:
@@ -27,17 +50,58 @@ billingAddress:
     - type: 'null'
 ```
 
-Scalar leaves the member's `nullable` in place. 3.1 has no `nullable` keyword,
-so the field silently stops being nullable: a strict validator rejects `null`,
-openapi-generator emits `@Nonnull Address` in Java and `Address` in C#, and Ajv
-refuses to compile the schema at all. A `type` on the wrapper
-(`{type: object, nullable: true, allOf: [$ref]}`) fails the same way: Scalar
-writes `type: [object, 'null']` beside the `allOf`, and the `$ref` still
-rejects `null`. The tables under [Development](#development) show this.
+Scalar's upgrader leaves the member's `nullable` in place, where it does
+nothing; by 3.0.3 it never did, since the member has no `type`. So the 3.1
+field rejects `null`: a strict validator rejects it, openapi-generator emits
+`@Nonnull Address` in Java and `Address` in C#, and Ajv refuses to compile the
+schema because of the leftover keyword. The author meant "an Address, or
+null", and the 3.1 document no longer says so.
+
+| 3.0, as written | Scalar's 3.1: the letter of 3.0.3 | this upgrader's 3.1: the author's intent |
+|---|---|---|
+| `allOf: [$ref, {nullable: true}]` | the member keeps `nullable`; rejects `null` | `anyOf: [$ref, {type: 'null'}]` |
+| `{type: object, nullable: true, allOf: [$ref]}` | `type: [object, 'null']` beside the `allOf`; the `$ref` rejects `null` | `anyOf: [$ref, {type: 'null'}]` |
+| `{type: string, enum: [a, b], nullable: true}` | `type: [string, 'null']`, `enum: [a, b]`; the `enum` rejects `null` | `enum: [a, b, null]` too |
+| `{enum: [a, b], nullable: true}` | unchanged; Ajv won't compile it | `enum: [a, b, null]` |
+| `{type: string, x-nullable: true}` | unchanged; rejects `null` | `type: [string, 'null']` |
+| `allOf: [A, B, {nullable: true}]` | the member keeps `nullable`, which does nothing | `nullable` removed, with a `nullable-ignored` note: which member it qualifies is for a person to say |
+| `{nullable: true, allOf: [$ref], example: …}` | `anyOf`, with `example` not upgraded | `anyOf`, with `examples: […]` |
 
 The `anyOf` form keeps one definition per referenced type. Java and C# reuse
 `Address` or `Status` and mark the property `@Nullable` or `?`; they don't
-generate a nested enum or a wrapper model.
+generate a nested enum or a wrapper model. The tables under
+[Development](#development) show each case through a strict validator and
+openapi-generator.
+
+## Intent, and the letter of 3.0.3
+
+3.0.3 defines `nullable` narrowly. Its Schema Object says: *"A `true` value
+adds `"null"` to the allowed type specified by the `type` keyword, only if
+`type` is explicitly defined within the same Schema Object. Other Schema
+Object constraints retain their defined behavior, and therefore may disallow
+the use of `null` as a value."* The
+[proposal that clarified it](https://github.com/OAI/OpenAPI-Specification/blob/main/proposals/2019-10-31-Clarify-Nullable.md),
+adopted in 3.0.3, spells out what follows:
+- *"`nullable: true` operates within a single Schema Object. It does not
+  'override' or otherwise compete with supertype or subtype schemas defined
+  with `allOf` or other applicators."* So a `nullable` member doesn't make the
+  `allOf` nullable, and neither does a `nullable` wrapper around a `$ref`.
+- An `enum` that doesn't list `null`: *"While the modified `type` now allows
+  `null`, the `enum` does not."*
+- With no `type`, *"`nullable: true` has no effect"*.
+- `x-nullable` isn't part of any OpenAPI version.
+
+By that reading, none of the cases in the table above accepted `null` in 3.0,
+and Scalar's output keeps exactly that. But that isn't what their authors
+meant: they wrote `nullable: true`, usually with prose like "or null when…",
+and generators read these documents that way. 3.0 had no clean way to say
+"this `$ref`, or null"; 3.1 does. So this upgrader resolves each case toward
+what the author wrote, and says so in a note at every place it does.
+
+If your documents follow 3.0.3 to the letter and you rely on these schemas
+rejecting `null`, this upgrader is the wrong choice; Scalar's keeps the
+letter. To keep only the marker-with-a-`type` case strict, make `isMarker` /
+`IsMarker` reject a `type` key (see below).
 
 ## Requirements
 
@@ -89,24 +153,56 @@ namespace freely; nothing depends on it.
 argument (`upgrade(doc, notes, rules)` / `Upgrade(doc, notes, rules)`); the ids
 are in `Rule.ALL` / `UpgradeRule.All`.
 
-Each note is a JSON Pointer plus one of three kinds:
+Every rewrite writes a note: a JSON Pointer to the schema, a kind and a
+message, so the notes are a full record of what the upgrade changed. A
+rewrite's kind is its rule id (`nullable-allof`, `nullable-enum`, `example`
+and so on; `Rule.ALL` / `UpgradeRule.All` list them). Three kinds aren't
+rewrites:
 
 | kind | meaning |
 |---|---|
-| `nullable-allof` | a nullable `allOf` was rewritten |
-| `nullable-disputed` | the wrapper and a member disagree on `nullable`; the wrapper won |
-| `nullable-ignored` | a `nullable: true` had nothing to attach to and was left in place, where 3.1 ignores it. Worth fixing by hand. |
+| `nullable-disputed` | two places disagree on `nullable` (an `allOf` wrapper and a member, or `nullable` and `x-nullable`); the wrapper, or `nullable`, won |
+| `nullable-ignored` | a `nullable: true` had nothing to attach to: no `type`, `$ref` or `allOf` beside it, or it sat in one member of an `allOf` with several. It has no effect in 3.0.3 or 3.1, so it was removed. Say where `null` belongs by hand. |
+| `nullable-lost` | the check found a schema the 3.0 document marks nullable that rejects `null` after the upgrade. Not seen in our corpus; report it as a bug. |
+
+`nullable-ignored` and `nullable-lost` are the problems a check fails on
+(`Note.PROBLEMS` / `UpgradeNote.Problems`).
+
+### The nullable check
+
+Every upgrade ends with `checkNullable` / `CheckNullable`. For each schema the
+3.0 document marks nullable (`nullable: true`, `x-nullable: true`, or a
+nullable `allOf` the rule rewrites), it evaluates whether the upgraded schema
+accepts `null`: by `type`, `enum`, `const`, `$ref`, `allOf`, `anyOf`, `oneOf`
+and `not`, following `$ref`s within the document. Each one that doesn't is a
+`nullable-lost` note. "Marks nullable" is the author's intent, as above, not
+3.0.3's letter. The check is public, so it can check any upgrader's output:
+
+```java
+List<Note> lost = OpenApi31Upgrader.checkNullable(original30, upgraded31);
+```
+
+```csharp
+IReadOnlyList<UpgradeNote> lost = OpenApi31Upgrader.CheckNullable(original30, upgraded31);
+```
+
+On Scalar's output for this repository's corpus, it finds 30 schemas, in 3 of
+the 51 documents, that the author marked nullable and that reject `null` in
+3.1; on ours, none. Scalar's output keeps 3.0.3's letter there.
 
 ### CLI
 
-Both CLIs take JSON or YAML and write JSON. They print the notes and a
-`rules fired:` summary to stderr. `--report report.json` writes both:
+Both CLIs take JSON or YAML. They write JSON, or YAML when `-o` ends in
+`.yaml`/`.yml` or with `--format yaml` (needed for stdout). The YAML keeps the
+input's key order, so an upgrade reviews as a small diff; comments are not
+kept. They print the notes and a `rules fired:` summary to stderr.
+`--report report.json` writes both:
 
 ```json
 {
-  "rules": { "nullable-allof": 21, "nullable-type": 2, "nullable-ref": 0, "nullable-allof-wrapper": 22,
-             "nullable-union-arm": 0, "exclusive-bound": 0, "example": 1, "format-binary": 0,
-             "format-base64": 0, "x-webhooks": 0 },
+  "rules": { "nullable-allof": 21, "x-nullable": 0, "nullable-type": 2, "nullable-enum": 1, "nullable-ref": 0,
+             "nullable-allof-wrapper": 22, "nullable-union-arm": 0, "exclusive-bound": 0, "example": 1,
+             "format-binary": 0, "format-base64": 0, "x-webhooks": 0 },
   "notes": [ { "path": "/components/schemas/Account/properties/obj1B", "kind": "nullable-allof", "message": "..." } ]
 }
 ```
@@ -122,8 +218,25 @@ From the repo root, `make run` builds the CLI first if its sources have changed.
 ```bash
 make run TOOL=upgrade-3-1 ARGS="-o $PWD/out.json --report $PWD/report.json $PWD/api.yaml"
 make run TOOL=upgrade-3-1 IMPL=csharp ARGS="-o $PWD/out.json $PWD/api.yaml"
+make run TOOL=upgrade-3-1 ARGS="--check -o $PWD/api.3.1.yaml $PWD/api.yaml"
 make run TOOL=upgrade-3-1 ARGS="--version"
 ```
+
+| option | does |
+|---|---|
+| `-o <file>` | write there instead of stdout; YAML when the name ends in `.yaml`/`.yml` |
+| `--format json\|yaml` | the output format, whatever the file name |
+| `--report <file>` | rule counts and every note, as JSON |
+| `--check` | exit 1 when the upgrade leaves a problem: a `nullable-ignored` or `nullable-lost` note. The output is still written |
+| `--verify <upgraded>` | upgrade nothing; check a document another tool upgraded from the input, and exit 1 when a nullable schema rejects `null` |
+| `-q`, `--quiet` | no notes or summary on stderr |
+| `--version` | the version |
+
+Run the upgraded document through a 3.1 linter as well, for problems the
+input already had. Redocly's structural rules, which the tests use, are
+`npx @redocly/cli lint --extends spec api.3.1.json`. The linter can't see the
+3.0 input, so it can't tell that a field marked nullable now rejects `null`;
+that's what `--check` is for.
 
 Or call a built CLI directly, from `tools/upgrade-3-1/`. Give it `-` as the input
 to read from stdin:
@@ -142,6 +255,22 @@ apply merge keys (`<<`), and an anchor that contains itself is an error,
 because it has no JSON form.
 
 ## Rules
+
+### Nullable enums
+
+`nullable: true` beside a `type` becomes `type: [X, 'null']`, as in Scalar.
+When the schema has an `enum` without `null`, `null` is added to it, since an
+`enum` rejects every value it doesn't list (`nullable-enum`). An `enum` with
+`nullable: true` and no `type` gets `null` added and loses the `nullable`: the
+list is the whole constraint.
+
+### `x-nullable`
+
+Swagger 2 converters and some generators write `x-nullable: true`. Before
+anything else, it's read as `nullable: true` in its place, when the schema has
+no `nullable`, and removed (`x-nullable`). `x-nullable: false` is removed. With
+both keywords present, `nullable` wins, and a `nullable-disputed` note says so
+when they disagree.
 
 ### What the nullable `allOf` rule matches
 
@@ -177,7 +306,7 @@ Otherwise it moves into the non-null branch, `anyOf: [{type, allOf: [...]},
 | annotation on both wrapper and member | the wrapper's wins: prose on the position is about this use |
 | `nullable` on both, disagreeing | the wrapper's wins, with a `nullable-disputed` note |
 | several structural members, `nullable` on the wrapper | `anyOf: [{allOf: [...]}, {type: 'null'}]`, with markers folded into the wrapper |
-| several structural members, `nullable` only in a member | left alone. This is composition, and nothing says which member the marker qualifies. The marker gets a `nullable-ignored` note |
+| several structural members, `nullable` only in a member | left alone: this is composition, and nothing says which member the marker qualifies. The marker's `nullable`, which has no effect, is removed with a `nullable-ignored` note |
 | inside `example`, `default`, `enum`, `const` | left alone, by the same data-value guard Scalar uses |
 
 **A marker with a `type` counts as the idiom.** That's the Redocly style,
@@ -192,10 +321,10 @@ The rule applies wherever a schema appears: properties, list `items`,
 dictionary `additionalProperties`, components, parameter schemas and response
 bodies.
 
-### Scalar's behaviour, kept
+## Compatibility with Scalar
 
-Everything else is Scalar's, quirks included, and the parity check holds the
-port to that:
+Every rule but the ones above is a port of Scalar's upgrader
+(`upgradeFromThreeToThreeOne`, `@scalar/openapi-upgrader` 0.4.6):
 - `type: [X, 'null']` for typed `nullable`.
 - `nullable` beside a bare `$ref`, and the nullable-only union arm.
 - Boolean `exclusiveMinimum`/`exclusiveMaximum`.
@@ -204,12 +333,22 @@ port to that:
 - `x-webhooks`.
 - The data-value and named-map guards.
 
-Two quirks are worth knowing:
-- The nullable-`$ref`/`allOf` rule returns early, so an `example` on the same
-  schema stays `example` rather than becoming `examples`. 3.1 still accepts
-  `example`.
-- A `nullable` beside a `type` that is already an array nests:
-  `[[a, b], 'null']`. That can't arise from a valid 3.0 document.
+The output differs from Scalar's in exactly these ways, where Scalar keeps
+3.0.3's letter and this upgrader the author's intent
+([Intent, and the letter of 3.0.3](#intent-and-the-letter-of-303)). Each is
+named in the test that compares the two ([`test/verify.mjs`](test/verify.mjs),
+`DIFFERENCES`), so any other difference fails it:
+
+| rule id | Scalar | this upgrader |
+|---|---|---|
+| `nullable-allof` | leaves the nullable `allOf` spellings it doesn't recognize | rewrites every one to `anyOf: [X, {type: 'null'}]` |
+| `nullable-enum` | keeps the `enum` as it was | adds `null` to it |
+| `x-nullable` | ignores it | reads it as `nullable` |
+| `nullable-ignored` | leaves a `nullable: true` that has nothing to attach to | removes it, with a note; it has no effect in 3.0.3 or 3.1 |
+| `example` | skips `example` beside a nullable `$ref` or `allOf` (its rule returns early) | converts it like everywhere else |
+
+One Scalar quirk is kept: a `nullable` beside a `type` that is already an
+array nests, `[[a, b], 'null']`. That can't arise from a valid 3.0 document.
 
 ## Development
 
@@ -233,22 +372,33 @@ The test checks these things:
    all. js-yaml converts each document to JSON once, so every implementation
    reads the same bytes.
 3. **Java = C#.** Output, notes and rule counts must match exactly once parsed,
-   key order included. The `nullable-allof` count must equal its notes.
-4. **Port = Scalar.** Every place our output differs from Scalar's must be at
-   a path where we reported a `nullable-allof` rewrite. Every reported rewrite
-   must actually differ from Scalar. Anywhere else, the port has to say exactly
-   what Scalar says. That came to 30 rewrites across the corpus.
+   key order included, and the YAML output must be the same bytes. Each
+   rule's count must equal its notes.
+4. **YAML output** must read back (js-yaml) as exactly the JSON output.
+5. **Scalar, plus the named differences.** The test applies `DIFFERENCES`
+   ([Compatibility with Scalar](#compatibility-with-scalar)) to Scalar's input
+   or output. After that, every place our output differs must be at a path
+   where we reported a `nullable-allof` rewrite, and every reported rewrite
+   must actually differ. Anywhere else, the port has to say exactly what
+   Scalar says. That came to 30 rewrites across the corpus.
    **Gap:** three rules never fire anywhere in the corpus: `nullable-ref`,
    `format-binary` and `x-webhooks`. Their ports were written from Scalar's
    source, but the parity check has not exercised them.
-5. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
-   accepts Scalar's.
-6. **[`test/expect.json`](test/expect.json)** gives the fixture's exact
+6. **Valid 3.1.** `@scalar/openapi-parser` must accept our output wherever it
+   accepts Scalar's. Redocly's `spec` ruleset (`@redocly/openapi-core`, its
+   structural rules only) must find no problem in our output. One fixture, a `$ref` to itself, is skipped because Redocly can't read the
+   3.0 input either.
+7. **The nullable check.** No `nullable-lost` note on any corpus document.
+   `--check` exits 1 on the fixture (its `objTwoStructural` gets a
+   `nullable-ignored` note) and 0 on a clean document. `--verify` on Scalar's output must
+   flag exactly the `Account` properties the strict validator finds Scalar's
+   output rejecting `null` at, and both CLIs must agree on every document.
+8. **[`test/expect.json`](test/expect.json)** gives the fixture's exact
    output per property, the expected notes, and what a strict 2020-12 validator
    (Ajv) must accept: `null`, a valid instance, and an invalid one.
-7. **YAML input.** Both CLIs reading the fixture as YAML must produce what they
+9. **YAML input.** Both CLIs reading the fixture as YAML must produce what they
    produce from JSON.
-8. **Codegen.** openapi-generator 7.27.0 (java okhttp-gson, csharp
+10. **Codegen.** openapi-generator 7.27.0 (java okhttp-gson, csharp
    generichost) runs on our output and on Scalar's. Each property must be
    nullable exactly when the fixture says, and typed with the referenced
    component, not a synthesized model.
@@ -260,7 +410,9 @@ component and a dictionary component. Each comes plain, as 1B, as 1B with a
 typed member, as 1A, and as 1A with a typed wrapper. There are also inline
 nullable lists and dictionaries, lists and dictionaries of nullable
 references, an untyped wrapper with its prose in a member, and a typed wrapper
-over inline members.
+over inline members. Last come the other cases where Scalar keeps 3.0.3's letter: a nullable inline enum,
+typed and untyped, `x-nullable` on a wrapper and on a string, and an `example`
+beside a nullable `$ref`.
 
 Results from the last run:
 
@@ -273,7 +425,7 @@ Results from the last run:
 | `obj1BWrapperDescription` | accept | A A R | won't compile | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
 | `obj1BReadOnly` | accept | A A R | won't compile | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
 | `obj1A` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
-| `objTwoStructural` | reject | won't compile (left alone) | won't compile | `@Nonnull AccountObjTwoStructural` | `AccountObjTwoStructural` | same | same |
+| `objTwoStructural` | reject | R A R (marker's `nullable` removed) | won't compile | `@Nonnull AccountObjTwoStructural` | `AccountObjTwoStructural` | same | same |
 | `objViaAlias` | accept | A A R | won't compile | `@Nullable MaybeAddress` | `MaybeAddress?` | `@Nonnull MaybeAddress` ✗ | `MaybeAddress` ✗ |
 | `objTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Address` | `Address?` | `@Nonnull Address` ✗ | `Address` ✗ |
 | `obj1AMemberProse` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
@@ -294,10 +446,21 @@ Results from the last run:
 | `mapInline` | accept | A A R | A A R | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | same | same |
 | `mapOfNullable` | reject; `{home: null}` accept | R A R, `{home: null}` A | won't compile | `@Nonnull Map<String, Address>` | `Dictionary<string, Address>` | same | same |
 | `mapTypedWrapper` | accept | A A R | R A R ✗ | `@Nullable Map<String, Address>` | `Dictionary<string, Address>?` | `@Nonnull Map<String, Address>` ✗ | `Dictionary<string, Address>` ✗ |
+| `enumInlineNullable` | accept | A A R | R A R ✗ | `@Nullable EnumInlineNullableEnum` | `EnumInlineNullableEnum?` | `@Nullable EnumInlineNullableEnum` | `EnumInlineNullableEnum?` |
+| `enumUntypedNullable` | accept | A A R | won't compile | `@Nullable EnumUntypedNullableEnum` | `EnumUntypedNullableEnum?` | `@Nonnull EnumUntypedNullableEnum` ✗ | `EnumUntypedNullableEnum` ✗ |
+| `objXNullable` | accept | A A R | R A R ✗ | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
+| `textXNullable` | accept | A A R | R A R ✗ | `@Nullable String` | `string?` | `@Nullable String` | `string?` |
+| `obj1AExample` | accept | A A R | A A R | `@Nullable Address` | `Address?` | `@Nullable Address` | `Address?` |
 
 "Won't compile" means Ajv refuses the schema: `"nullable" cannot be used
 without "type"`. `make test` regenerates both tables in `out/strict.md` and
 `out/codegen/report.md`.
+
+**Generators read some intent that validators don't.** openapi-generator
+treats `x-nullable` as nullable and marks an enum nullable from its `type`
+array, so Scalar's output for `objXNullable`, `textXNullable` and
+`enumInlineNullable` still generates nullable types. A validator, a mock
+server or a gateway reading the same document rejects `null` there.
 
 **Nullable items and values aren't visible in the generated code.**
 `listOfNullable` and `mapOfNullable` upgrade correctly, and the validator
@@ -311,8 +474,10 @@ plain list. That is a limit of the generators, not of the upgrade.
 java/       OpenApi31Upgrader.java (the copyable unit), Cli.java, pom.xml
 csharp/     OpenApiUpgrade/ (the copyable unit, as a library), OpenApiUpgrade.Cli/
 test/       fixtures/ (the 3.0 fixture), expect.json, verify.mjs (corpus, parity,
-            strict validation), codegen.mjs
+            Redocly and strict validation, --verify), codegen.mjs
 scripts/    steps.sh (build, verify, codegen, dist), docker.sh (the same in containers)
 docs/       releasing.md
+feature-backlog/  proposals; PLAN.md lists them
+decision-records/ decisions, one per file
 Makefile    install, build, test, run, dist
 ```

@@ -18,12 +18,12 @@ const expect = JSON.parse(fs.readFileSync(path.join(HERE, 'expect.json'), 'utf8'
 // What each kind of reference should be typed as. A list or dictionary
 // component is inlined by the generators, so its element type is the check.
 const TYPES = {
-  java: { address: /^Address$/, status: /^Status$/, list: /^List<Address>$/, map: /^Map<String, Address>$/ },
-  csharp: { address: /^Address\??$/, status: /^Status\??$/, list: /^List<Address>\??$/, map: /^Dictionary<string, Address>\??$/ },
+  java: { address: /^Address$/, status: /^Status$/, list: /^List<Address>$/, map: /^Map<String, Address>$/, text: /^String$/ },
+  csharp: { address: /^Address\??$/, status: /^Status\??$/, list: /^List<Address>\??$/, map: /^Dictionary<string, Address>\??$/, text: /^string\??$/ },
 };
-// Real composition, or a reference to an alias component: what the generator
-// names these is its own business, so only nullability is checked.
-const TYPE_UNCHECKED = new Set(['objTwoStructural', 'objViaAlias', 'objTypedWrapperInline']);
+// Real composition, a reference to an alias component, or an inline enum: what
+// the generator names these is its own business, so only nullability is checked.
+const TYPE_UNCHECKED = new Set(['objTwoStructural', 'objViaAlias', 'objTypedWrapperInline', 'enumInlineNullable', 'enumUntypedNullable']);
 
 const failures = [];
 const rows = [];

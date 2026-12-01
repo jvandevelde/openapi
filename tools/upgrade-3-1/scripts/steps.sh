@@ -126,19 +126,36 @@ test_() {
   echo "== corpus"
   with node node test/verify.mjs corpus
 
-  echo "== upgrade the corpus with both CLIs"
+  echo "== upgrade the corpus with both CLIs, to JSON and to YAML"
   rm -rf out/java out/csharp out/yaml
   mkdir -p out/java out/csharp out/yaml
   # One container per implementation; the loop is inside it.
   with java sh -c 'set -e; for f in out/corpus/*.json; do n=$(basename "$f" .json);
-    java -jar '"$JAR"' -q -o "out/java/$n.json" --report "out/java/$n.report.json" "$f"; done
-    java -jar '"$JAR"' -q -o out/yaml/java.json '"$FIXTURE"
+    java -jar '"$JAR"' -q -o "out/java/$n.json" --report "out/java/$n.report.json" "$f";
+    java -jar '"$JAR"' -q -o "out/java/$n.yaml" "$f"; done
+    java -jar '"$JAR"' -q -o out/yaml/java.json '"$FIXTURE"'
+    # --check: exit 1 on the fixture, whose objTwoStructural keeps an ignored nullable; 0 on a clean document.
+    java -jar '"$JAR"' -q --check -o /dev/null '"$FIXTURE"' && { echo "--check passed the fixture"; exit 1; } || [ $? = 1 ]
+    java -jar '"$JAR"' -q --check -o /dev/null ../../fixtures/nullable-idiom.yaml'
   with dotnet sh -c 'set -e; for f in out/corpus/*.json; do n=$(basename "$f" .json);
-    dotnet '"$DLL"' -q -o "out/csharp/$n.json" --report "out/csharp/$n.report.json" "$f"; done
-    dotnet '"$DLL"' -q -o out/yaml/csharp.json '"$FIXTURE"
+    dotnet '"$DLL"' -q -o "out/csharp/$n.json" --report "out/csharp/$n.report.json" "$f";
+    dotnet '"$DLL"' -q -o "out/csharp/$n.yaml" "$f"; done
+    dotnet '"$DLL"' -q -o out/yaml/csharp.json '"$FIXTURE"'
+    dotnet '"$DLL"' -q --check -o /dev/null '"$FIXTURE"' && { echo "--check passed the fixture"; exit 1; } || [ $? = 1 ]
+    dotnet '"$DLL"' -q --check -o /dev/null ../../fixtures/nullable-idiom.yaml'
 
   echo "== check"
   with node node test/verify.mjs check
+
+  echo "== --verify Scalar's output with both CLIs"
+  rm -rf out/verify
+  mkdir -p out/verify/java out/verify/csharp
+  # Exit 1 means it found a lost nullable, which is expected here; 2 is an error.
+  with java sh -c 'for f in out/corpus/*.json; do n=$(basename "$f" .json);
+    java -jar '"$JAR"' --verify "out/scalar/$n.json" "$f" 2> "out/verify/java/$n.txt"; [ $? -le 1 ] || exit 1; done'
+  with dotnet sh -c 'for f in out/corpus/*.json; do n=$(basename "$f" .json);
+    dotnet '"$DLL"' --verify "out/scalar/$n.json" "$f" 2> "out/verify/csharp/$n.txt"; [ $? -le 1 ] || exit 1; done'
+  with node node test/verify.mjs verify
   # The YAML readers: the fixture read as YAML must upgrade to what it does as JSON.
   with node node -e '
     const fs = require("fs"), read = (f) => JSON.stringify(JSON.parse(fs.readFileSync(f, "utf8")));

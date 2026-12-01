@@ -36,8 +36,8 @@ if [ "${DOCKER:-0}" = 1 ]; then
     esac
     shift
     mkdir -p .cache/m2 .cache/nuget .cache/npm
-    local cache=/repo/tools/upgrade/.cache
-    docker run --rm ${STDIN:+-i} -v "$REPO":/repo -w /repo/tools/upgrade --user "$(id -u):$(id -g)" \
+    local cache=/repo/tools/upgrade-3-1/.cache
+    docker run --rm ${STDIN:+-i} -v "$REPO":/repo -w /repo/tools/upgrade-3-1 --user "$(id -u):$(id -g)" \
       -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 -e MAVEN_ARGS="-Dmaven.repo.local=$cache/m2" \
       -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES="$cache/nuget" \
       -e npm_config_cache="$cache/npm" -e npm_config_update_notifier=false \

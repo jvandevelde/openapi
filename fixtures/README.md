@@ -18,7 +18,7 @@ unions, `allOf` with annotations, nullable idioms, examples, and two large
 
 All 50 were copied from the openapi-explorer repository, as of its commit
 `a8c12c7`: 49 from its `fixtures/` and `ref-siblings.3.0.yaml` from
-`schema-lab/specs/`. They are the documents `tools/upgrade` used as its corpus
+`schema-lab/specs/`. They are the documents `tools/upgrade-3-1` used as its corpus
 there. The explorer's 3.1, Swagger 2 and recursive-anchor documents were left
 behind because nothing here reads them yet.
 
@@ -26,4 +26,4 @@ behind because nothing here reads them yet.
 
 | tool | how |
 |---|---|
-| [`upgrade`](../tools/upgrade/) | its corpus: every document is upgraded by both implementations and checked against Scalar's upgrader |
+| [`upgrade-3-1`](../tools/upgrade-3-1/) | its corpus: every document is upgraded by both implementations and checked against Scalar's upgrader |

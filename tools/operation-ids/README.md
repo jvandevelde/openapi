@@ -9,9 +9,38 @@ Fills in **missing** `operationId`s in an OpenAPI **3.0, 3.1 or 3.2** document (
 
 ## Requirements
 
-Node.js 20 or later. The only dependencies are [`yaml`](https://www.npmjs.com/package/yaml) and [`pluralize`](https://www.npmjs.com/package/pluralize).
+Node.js 20 or later. The only dependencies are [`yaml`](https://www.npmjs.com/package/yaml) and [`pluralize`](https://www.npmjs.com/package/pluralize); the release file has them bundled.
 
-## Running with npx
+## Releases
+
+Each [release](https://github.com/jvandevelde/openapi/releases) (tagged `operation-ids-v<version>`) has the CLI as one file with every dependency bundled, `operation-ids.mjs`, the same file as an npm package for `npx`, and `SHA256SUMS`. Nothing else is needed but Node 20+, and no clone. Pick a version and run it with npx, straight from the release:
+
+```sh
+npx --yes https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0/openapi-operation-ids-1.0.0.tgz openapi.yaml --dry-run
+```
+
+Or download it once, check it and run it with `node`:
+
+```sh
+url=https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0
+curl -fsSLO "$url/operation-ids.mjs" -O "$url/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+node operation-ids.mjs openapi.yaml --dry-run
+node operation-ids.mjs openapi.yaml --write
+```
+
+In PowerShell (the release notes give the expected SHA-256):
+
+```powershell
+$url = "https://github.com/jvandevelde/openapi/releases/download/operation-ids-v1.0.0"
+Invoke-WebRequest "$url/operation-ids.mjs" -OutFile operation-ids.mjs
+(Get-FileHash operation-ids.mjs -Algorithm SHA256).Hash
+node operation-ids.mjs openapi.yaml --dry-run
+```
+
+`node operation-ids.mjs` and `npx --yes <URL of the .tgz>` take every option in [Usage](#usage). In CI, `--check` fails the build when an operation has no `operationId`. How releases are made: [docs/releasing.md](docs/releasing.md).
+
+## Running from a clone with npx
 
 Pick whichever matches where you are:
 
@@ -30,8 +59,7 @@ Any of the options below work with every form, for example
 `npx openapi-operation-ids openapi.yaml --case snake -o out.yaml`.
 
 > `npx github:<owner>/<repo>` can't run a tool from a subdirectory, so it won't work here.
-> To run the tool without a clone (`npx openapi-operation-ids` from anywhere), it has to be
-> published to an npm registry first, for example with `npm publish` from this directory.
+> To run the tool without a clone, use a [release](#releases): `npx --yes <URL of the release's .tgz>`.
 
 ## Usage
 
@@ -55,6 +83,7 @@ cat openapi.yaml | npx ./tools/operation-ids -    # read stdin
 | `--dry-run` | Print `METHOD path -> id` for each id that would be added, and change nothing |
 | `--check` | Exit with code 1 if any operation has no `operationId` |
 | `-q, --quiet` | Don't print warnings or the summary |
+| `-v, --version` | Print the version |
 
 ### As a library
 
@@ -133,15 +162,20 @@ If one operation in a clash has nothing left to add at a level, its name stays t
 make install                     # npm ci
 make test                        # node:test (or `make test TOOL=operation-ids` from the repo root)
 make run ARGS="test/fixtures/simple-3.0.json --dry-run"
+make dist                        # the release files in dist/ (see docs/releasing.md)
 ```
 
 CI runs `make test` on Node 20 and 22. It is set up in [`.github/workflows/operation-ids.yml`](../../.github/workflows/operation-ids.yml).
+
+**Releasing:** bump the version, merge, then tag or run the release workflow; see [docs/releasing.md](docs/releasing.md).
 
 Source layout:
 
 | File | Purpose |
 |---|---|
 | `bin/cli.js` | Argument parsing and file I/O |
+| `src/version.js` | The version `--version` prints, kept equal to `package.json`'s by a test |
+| `scripts/bundle.js` | Builds the release files (`make dist`) |
 | `src/index.js` | Public API, plus inserting ids into JSON and YAML while keeping formatting |
 | `src/collect.js` | Finds operations in paths, webhooks, callbacks and 3.2 `additionalOperations` |
 | `src/naming.js` | Builds each operation's list of names from shortest to widest |

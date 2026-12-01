@@ -1,0 +1,174 @@
+# Publishes an operation-ids release: operation-ids.mjs (the CLI, one file with
+# every dependency bundled), openapi-operation-ids-<version>.tgz (the same file
+# as an npm package, for npx) and SHA256SUMS on a GitHub release tagged
+# operation-ids-v<version> (see tools/operation-ids/docs/releasing.md).
+#
+# Two ways to start it:
+#   - push the tag:   git tag operation-ids-v1.0.0 && git push origin operation-ids-v1.0.0
+#   - Actions → "operation-ids release" → Run workflow on main, with the version.
+#     This creates the tag on the commit it runs on, then publishes in the same
+#     run. (A tag pushed with the workflow's own token doesn't start workflows,
+#     so it can't publish twice.)
+#
+# Either way the version must equal tools/operation-ids/package.json's, the
+# tests must pass, and an existing tag or release is never replaced.
+name: operation-ids release
+
+on:
+  push:
+    tags: ['operation-ids-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, without the "v" (e.g. 1.0.0). Must match tools/operation-ids/package.json.'
+        required: true
+        type: string
+
+permissions:
+  contents: write # to push the tag and create the release
+
+concurrency:
+  group: operation-ids-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/operation-ids
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      # The oldest Node the tool supports, so the release files are checked on it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tools/operation-ids/package-lock.json
+
+      - name: Work out and check the version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$REF" != refs/heads/main ]; then
+              echo "::error::Run the release from main (this run is on $REF)."; exit 1
+            fi
+            version="$INPUT_VERSION"
+          else
+            version="${REF_NAME#operation-ids-v}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' isn't a version like 1.2.3 or 1.2.3-rc.1."; exit 1
+          fi
+          package=$(node -p "require('./package.json').version")
+          if [ "$version" != "$package" ]; then
+            echo "::error::Releasing $version, but tools/operation-ids/package.json says $package. Bump it (and src/version.js) in a PR first."; exit 1
+          fi
+          tag="operation-ids-v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Releases are never replaced; bump the version."; exit 1
+          fi
+          if [ "$EVENT" = workflow_dispatch ] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. To publish it, re-run the workflow it started, or bump the version."; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "TGZ=openapi-operation-ids-$version.tgz" >> "$GITHUB_ENV"
+
+      - run: make test
+
+      - name: Build the release files
+        run: make dist
+
+      - name: Check the release files work on their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          cp dist/* "$RUNNER_TEMP/release/"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          spec="$GITHUB_WORKSPACE/tools/operation-ids/test/fixtures/simple-3.0.json"
+          test "$(node operation-ids.mjs --version)" = "$VERSION"
+          node operation-ids.mjs -q -o node.json "$spec"
+          test "$(npx --yes "./$TGZ" --version)" = "$VERSION"
+          npx --yes "./$TGZ" -q -o npx.json "$spec"
+          cmp node.json npx.json
+          node operation-ids.mjs -q --check node.json
+          echo "both release files add the missing operationIds to the fixture"
+
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish the release
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          tree="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/tools/operation-ids"
+          sha=$(grep ' operation-ids.mjs$' dist/SHA256SUMS | cut -d' ' -f1)
+          {
+            echo "operation-ids $VERSION, built from $GITHUB_SHA."
+            echo
+            echo 'Fills in missing `operationId`s in an OpenAPI 3.0, 3.1 or 3.2 document (JSON or YAML) with short, deterministic, collision-free names. Existing ids are never changed. Needs Node.js 20 or later; nothing else.'
+            echo
+            echo '| file | what it is |'
+            echo '|---|---|'
+            echo '| `operation-ids.mjs` | the CLI, one file with every dependency bundled: `node operation-ids.mjs …` |'
+            echo "| \`$TGZ\` | the same file as an npm package with no dependencies: \`npx <its URL> …\` |"
+            echo '| `SHA256SUMS` | the SHA-256 of both, for `sha256sum -c` |'
+            echo
+            echo '### Run it with npx, without downloading anything first'
+            echo
+            echo '```sh'
+            echo "npx --yes $url/$TGZ openapi.yaml --dry-run"
+            echo '```'
+            echo
+            echo '### Download it once and run it with node'
+            echo
+            echo '```sh'
+            echo "curl -fsSLO $url/operation-ids.mjs -O $url/SHA256SUMS"
+            echo 'sha256sum -c --ignore-missing SHA256SUMS'
+            echo 'node operation-ids.mjs openapi.yaml --dry-run'
+            echo '```'
+            echo
+            echo 'In PowerShell:'
+            echo
+            echo '```powershell'
+            echo "Invoke-WebRequest $url/operation-ids.mjs -OutFile operation-ids.mjs"
+            echo "if ((Get-FileHash operation-ids.mjs -Algorithm SHA256).Hash -ne '$sha') { throw 'checksum mismatch' }"
+            echo 'node operation-ids.mjs openapi.yaml --dry-run'
+            echo '```'
+            echo
+            echo '### Usage'
+            echo
+            echo '```sh'
+            echo 'node operation-ids.mjs openapi.yaml             # print the result to stdout'
+            echo 'node operation-ids.mjs openapi.yaml --write     # update the file in place'
+            echo 'node operation-ids.mjs openapi.json -o out.json # write to another file'
+            echo 'node operation-ids.mjs openapi.yaml --dry-run   # list the ids that would be added'
+            echo 'node operation-ids.mjs openapi.yaml --check     # exit 1 if any are missing (CI)'
+            echo 'node operation-ids.mjs openapi.yaml --case snake'
+            echo 'node operation-ids.mjs --help'
+            echo '```'
+            echo
+            echo "With npx, put \`npx --yes $url/$TGZ\` in place of \`node operation-ids.mjs\`."
+            echo
+            echo 'SHA-256:'
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo "Options and naming rules: [README]($tree/README.md)."
+          } > "$RUNNER_TEMP/notes.md"
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" dist/operation-ids.mjs "dist/$TGZ" dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false "${prerelease[@]}" \
+            --title "operation-ids $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

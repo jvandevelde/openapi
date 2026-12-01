@@ -1,27 +1,27 @@
 # One workflow per tool. It runs only when that tool (or this file) changes and
 # sets up only the toolchain that tool needs. The upgrader's corpus is the
 # shared fixtures/, so a change there runs it too.
-name: upgrade
+name: upgrade-3-1
 
 on:
   push:
     branches: [main]
     paths:
-      - 'tools/upgrade/**'
+      - 'tools/upgrade-3-1/**'
       - 'fixtures/**'
-      - '.github/workflows/upgrade.yml'
+      - '.github/workflows/upgrade-3-1.yml'
   pull_request:
     paths:
-      - 'tools/upgrade/**'
+      - 'tools/upgrade-3-1/**'
       - 'fixtures/**'
-      - '.github/workflows/upgrade.yml'
+      - '.github/workflows/upgrade-3-1.yml'
 
 jobs:
   test:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: tools/upgrade
+        working-directory: tools/upgrade-3-1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-          cache-dependency-path: tools/upgrade/java/pom.xml
+          cache-dependency-path: tools/upgrade-3-1/java/pom.xml
       # The library builds for net8.0 and net10.0; the 10 SDK builds both.
       - uses: actions/setup-dotnet@v4
         with:
@@ -38,5 +38,5 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tools/upgrade/test/package-lock.json
+          cache-dependency-path: tools/upgrade-3-1/test/package-lock.json
       - run: make test

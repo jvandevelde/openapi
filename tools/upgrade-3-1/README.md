@@ -115,14 +115,14 @@ format doesn't need. Each `nullable-allof` rewrite is finished by Scalar's 1A
 rule, so it also counts under `nullable-allof-wrapper`.
 
 From the repo root, `make run` builds the CLI first if its sources have changed.
-`ARGS` paths are relative to `tools/upgrade/`:
+`ARGS` paths are relative to `tools/upgrade-3-1/`:
 
 ```bash
-make run TOOL=upgrade ARGS="-o $PWD/out.json --report $PWD/report.json $PWD/api.yaml"
-make run TOOL=upgrade IMPL=csharp ARGS="-o $PWD/out.json $PWD/api.yaml"
+make run TOOL=upgrade-3-1 ARGS="-o $PWD/out.json --report $PWD/report.json $PWD/api.yaml"
+make run TOOL=upgrade-3-1 IMPL=csharp ARGS="-o $PWD/out.json $PWD/api.yaml"
 ```
 
-Or call a built CLI directly, from `tools/upgrade/`. Give it `-` as the input
+Or call a built CLI directly, from `tools/upgrade-3-1/`. Give it `-` as the input
 to read from stdin:
 
 ```bash
@@ -211,8 +211,8 @@ Two quirks are worth knowing:
 ## Development
 
 ```bash
-make test TOOL=upgrade          # from the repo root, with the toolchains installed
-tools/upgrade/scripts/docker.sh test   # the same, with only Docker
+make test TOOL=upgrade-3-1                 # from the repo root, with the toolchains installed
+tools/upgrade-3-1/scripts/docker.sh test   # the same, with only Docker
 ```
 
 Both run [`scripts/steps.sh`](scripts/steps.sh). The Docker route runs each

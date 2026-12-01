@@ -8,7 +8,7 @@ Each tool lives in its own directory under [`tools/`](tools/) and is fully self-
 |---|---|---|---|
 | [`operation-ids`](tools/operation-ids/) | Node.js ≥ 20 | Fills in missing `operationId`s with short, deterministic, unique names (OpenAPI 3.0–3.2). | `npx ./tools/operation-ids spec.yaml` |
 | [`api-diff`](tools/api-diff/) | Node.js ≥ 22.18 | Compares two OpenAPI documents (files or git revisions) and reports breaking changes (OpenAPI 3.0–3.2). [Getting started](tools/api-diff/docs/getting-started.md). | `npx ./tools/api-diff main:spec.yaml spec.yaml` |
-| [`upgrade`](tools/upgrade/) | Java ≥ 21, .NET ≥ 8 | Upgrades OpenAPI 3.0 documents to 3.1, as a port of Scalar's upgrader that also keeps nullable `allOf` references nullable. One dependency-free file per language. | `make run TOOL=upgrade ARGS="$PWD/spec.yaml"` |
+| [`upgrade-3-1`](tools/upgrade-3-1/) | Java ≥ 21, .NET ≥ 8 | Upgrades OpenAPI 3.0 documents to 3.1, as a port of Scalar's upgrader that also keeps nullable `allOf` references nullable. One dependency-free file per language. | `make run TOOL=upgrade-3-1 ARGS="$PWD/spec.yaml"` |
 
 ## Using the tools with `make`
 
